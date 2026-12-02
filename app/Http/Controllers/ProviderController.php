@@ -60,7 +60,20 @@ class ProviderController extends Controller
             });
         }
 
-        $providers = $query->orderBy('created_at', 'desc')->get()->map(function ($item) {
+        // Statistik & id hasil filter dihitung di DB; hanya satu halaman yang dimuat ke memori
+        $stats = [
+            'total' => (clone $query)->count(),
+            'totalKecamatan' => (clone $query)->whereNotNull('kecamatan')->distinct()->count('kecamatan'),
+            'totalKelurahan' => (clone $query)->whereNotNull('kelurahan')->distinct()->count('kelurahan'),
+            'totalProvider' => Tiang::whereIn('provider_id', (clone $query)->select('providers.id'))
+                ->distinct()->count('n_provider'),
+        ];
+        $allIds = (clone $query)->pluck('providers.id');
+
+        $perPage = in_array((int) $request->per_page, [5, 10, 25, 50]) ? (int) $request->per_page : 10;
+        $paginator = $query->orderBy('created_at', 'desc')->paginate($perPage)->withQueryString();
+
+        $providers = $paginator->getCollection()->map(function ($item) {
             return [
                 'id' => $item->id,
                 'provinsi' => $item->provinsi,
@@ -99,6 +112,16 @@ class ProviderController extends Controller
 
         return Inertia::render('Admin/ProviderView', [
             'providers' => $providers,
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
+            'stats' => $stats,
+            'allIds' => $allIds,
             'users' => $users,
             'filterOptions' => $filterOptions,
             'filters' => $request->only(['kelurahan', 'kecamatan', 'sijali', 'n_provider', 'search']),

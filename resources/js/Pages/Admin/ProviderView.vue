@@ -60,6 +60,18 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    pagination: {
+        type: Object,
+        default: () => ({ current_page: 1, last_page: 1, per_page: 10, total: 0, from: 0, to: 0 }),
+    },
+    stats: {
+        type: Object,
+        default: () => ({ total: 0, totalKecamatan: 0, totalKelurahan: 0, totalProvider: 0 }),
+    },
+    allIds: {
+        type: Array,
+        default: () => [],
+    },
     users: {
         type: Array,
         default: () => [],
@@ -340,7 +352,7 @@ const toggleRow = (id, checked) => {
     checked ? selectedIds.value.add(id) : selectedIds.value.delete(id)
 }
 const togglePage = (checked) => paginatedProviders.value.forEach((p) => toggleRow(p.id, checked === true))
-const selectAll = () => (selectedIds.value = new Set(props.providers.map((p) => p.id)))
+const selectAll = () => (selectedIds.value = new Set(props.allIds))
 const clearSelection = () => (selectedIds.value = new Set())
 
 // data/filter berubah: buang pilihan, agar baris tersembunyi tidak ikut terhapus
@@ -364,10 +376,12 @@ const submitBulkDelete = () => {
 }
 
 // Apply filters
-const applyFilters = () => {
+const applyFilters = (extra = {}) => {
     router.get(
         route('admin.provider.index'),
         {
+            per_page: props.pagination.per_page,
+            ...extra,
             search: searchQuery.value || undefined,
             kecamatan: (filterKecamatan.value && filterKecamatan.value !== 'all') ? filterKecamatan.value : undefined,
             kelurahan: (filterKelurahan.value && filterKelurahan.value !== 'all') ? filterKelurahan.value : undefined,
@@ -396,7 +410,7 @@ let searchTimeout = null
 watch(searchQuery, (newValue) => {
     clearTimeout(searchTimeout)
     searchTimeout = setTimeout(() => {
-        applyFilters()
+        applyFilters({ page: 1 })
     }, 500)
 })
 
@@ -405,31 +419,13 @@ const exportData = () => {
     window.location.href = route('admin.provider.export')
 }
 
-// Stats
-const stats = computed(() => ({
-    total: props.providers.length,
-    totalKecamatan: [...new Set(props.providers.map((p) => p.kecamatan).filter(Boolean))].length,
-    totalKelurahan: [...new Set(props.providers.map((p) => p.kelurahan).filter(Boolean))].length,
-    totalProvider: [...new Set(props.providers.flatMap((p) => (p.tiang || []).map((t) => t.n_provider)))].length,
-}))
-
-// Pagination
+// Pagination (server-side)
 const pageSizeOptions = [5, 10, 25, 50]
-const pageSize = ref(10)
-const currentPage = ref(1)
-
-const totalPages = computed(() =>
-    Math.max(1, Math.ceil((props.providers.length || 1) / pageSize.value))
-)
-
-const paginatedProviders = computed(() => {
-    const start = (currentPage.value - 1) * pageSize.value
-    return props.providers.slice(start, start + pageSize.value)
-})
-
-watch(() => props.providers.length, () => {
-    currentPage.value = 1
-})
+const pageSize = computed(() => props.pagination.per_page)
+const currentPage = computed(() => props.pagination.current_page)
+const totalPages = computed(() => props.pagination.last_page)
+const paginatedProviders = computed(() => props.providers)
+const goToPage = (page) => applyFilters({ page })
 
 // Format date
 const formatDate = (dateStr) => {
@@ -517,7 +513,7 @@ const formatDate = (dateStr) => {
                             </div>
 
                             <!-- Kecamatan Filter -->
-                            <Select v-model="filterKecamatan" @update:modelValue="applyFilters">
+                            <Select v-model="filterKecamatan" @update:modelValue="() => applyFilters({ page: 1 })">
                                 <SelectTrigger>
                                     <SelectValue placeholder="Pilih Kecamatan" />
                                 </SelectTrigger>
@@ -530,7 +526,7 @@ const formatDate = (dateStr) => {
                             </Select>
 
                             <!-- Kelurahan Filter -->
-                            <Select v-model="filterKelurahan" @update:modelValue="applyFilters">
+                            <Select v-model="filterKelurahan" @update:modelValue="() => applyFilters({ page: 1 })">
                                 <SelectTrigger>
                                     <SelectValue placeholder="Pilih Kelurahan" />
                                 </SelectTrigger>
@@ -543,7 +539,7 @@ const formatDate = (dateStr) => {
                             </Select>
 
                             <!-- Nama Jalan Filter -->
-                            <Select v-model="filterSijali" @update:modelValue="applyFilters">
+                            <Select v-model="filterSijali" @update:modelValue="() => applyFilters({ page: 1 })">
                                 <SelectTrigger>
                                     <SelectValue placeholder="Pilih Nama Jalan" />
                                 </SelectTrigger>
@@ -556,7 +552,7 @@ const formatDate = (dateStr) => {
                             </Select>
 
                             <!-- Provider Filter -->
-                            <Select v-model="filterNProvider" @update:modelValue="applyFilters">
+                            <Select v-model="filterNProvider" @update:modelValue="() => applyFilters({ page: 1 })">
                                 <SelectTrigger>
                                     <SelectValue placeholder="Pilih Provider" />
                                 </SelectTrigger>
@@ -582,8 +578,8 @@ const formatDate = (dateStr) => {
                     <CardContent class="p-0">
                         <div v-if="selectedIds.size" class="flex flex-wrap items-center gap-3 border-b px-4 py-3 text-sm">
                             <span><strong>{{ selectedIds.size }}</strong> data dipilih</span>
-                            <Button v-if="selectedIds.size < providers.length" variant="link" size="sm" @click="selectAll">
-                                Pilih semua {{ providers.length }} data
+                            <Button v-if="selectedIds.size < pagination.total" variant="link" size="sm" @click="selectAll">
+                                Pilih semua {{ pagination.total }} data
                             </Button>
                             <Button variant="outline" size="sm" @click="clearSelection">Batal pilih</Button>
                             <Button variant="destructive" size="sm" class="ml-auto" @click="showBulkDeleteDialog = true">
@@ -688,20 +684,19 @@ const formatDate = (dateStr) => {
                                 <div>
                                     Menampilkan
                                     <strong class="text-gray-900 dark:text-gray-100">
-                                        {{ props.providers.length ? (currentPage - 1) * pageSize + 1 : 0 }}
+                                        {{ pagination.from }}
                                     </strong>
                                     -
                                     <strong class="text-gray-900 dark:text-gray-100">
-                                        {{ Math.min(currentPage * pageSize, props.providers.length) }}
+                                        {{ pagination.to }}
                                     </strong>
                                     dari
-                                    <strong class="text-gray-900 dark:text-gray-100">{{ props.providers.length
-                                    }}</strong>
+                                    <strong class="text-gray-900 dark:text-gray-100">{{ pagination.total }}</strong>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <span class="hidden sm:inline">Baris per halaman</span>
                                     <Select :modelValue="String(pageSize)"
-                                        @update:modelValue="(val) => { pageSize = Number(val); currentPage = 1; }">
+                                        @update:modelValue="(val) => applyFilters({ per_page: Number(val), page: 1 })">
                                         <SelectTrigger class="w-[70px]">
                                             <SelectValue />
                                         </SelectTrigger>
@@ -716,14 +711,14 @@ const formatDate = (dateStr) => {
                             </div>
                             <div class="flex items-center gap-2">
                                 <Button variant="outline" size="sm" :disabled="currentPage <= 1"
-                                    @click="currentPage = Math.max(1, currentPage - 1)">
+                                    @click="goToPage(currentPage - 1)">
                                     &laquo;
                                 </Button>
                                 <span class="px-2 text-sm">
                                     {{ currentPage }} / {{ totalPages }}
                                 </span>
                                 <Button variant="outline" size="sm" :disabled="currentPage >= totalPages"
-                                    @click="currentPage = Math.min(totalPages, currentPage + 1)">
+                                    @click="goToPage(currentPage + 1)">
                                     &raquo;
                                 </Button>
                             </div>
@@ -1053,7 +1048,7 @@ const formatDate = (dateStr) => {
                         fotonya? Tindakan ini tidak dapat dibatalkan.
                     </DialogDescription>
                 </DialogHeader>
-                <p v-if="selectedIds.size === providers.length" class="text-sm font-semibold text-red-600">
+                <p v-if="selectedIds.size === pagination.total" class="text-sm font-semibold text-red-600">
                     Semua data yang sedang tampil (sesuai filter aktif) akan dihapus.
                 </p>
                 <DialogFooter>
