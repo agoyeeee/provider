@@ -62,6 +62,9 @@ const markerById = {}
 let fetchTimer = null
 let abortCtl = null
 let skipNextMove = false
+let allDataLoaded = false
+let loadedBounds = null
+let loadedIdsKey = ''
 
 // Cached custom marker icons (Hijau = Aktif/Berizin, Merah = Tidak Aktif)
 const createPinIcon = (fillColor, ringColor) =>
@@ -210,11 +213,15 @@ function filterParams() {
 // useBounds=false: ambil semua titik yang cocok filter; fit hanya untuk titik di dalam Surakarta
 async function loadPoints(useBounds, { skipFit = false } = {}) {
   if (!map) return
+  if (!useBounds) {
+    allDataLoaded = false
+    loadedBounds = null
+  }
   const params = new URLSearchParams(filterParams())
-  if (useBounds) {
-    const b = map.getBounds()
-    params.set('west', b.getWest()); params.set('east', b.getEast())
-    params.set('south', b.getSouth()); params.set('north', b.getNorth())
+  const reqBounds = useBounds ? map.getBounds() : null
+  if (reqBounds) {
+    params.set('west', reqBounds.getWest()); params.set('east', reqBounds.getEast())
+    params.set('south', reqBounds.getSouth()); params.set('north', reqBounds.getNorth())
   }
   abortCtl?.abort()
   abortCtl = new AbortController()
@@ -226,10 +233,24 @@ async function loadPoints(useBounds, { skipFit = false } = {}) {
     })
     if (!res.ok) throw new Error(res.status)
     const data = await res.json()
+    const nextIdsKey = data.points.map((p) => p.id).join(',')
+    const pointsChanged = nextIdsKey !== loadedIdsKey
+
     rawPoints.value = data.points
     truncated.value = data.truncated
-    mapPage.value = 1
-    renderMarkers()
+    loadedIdsKey = nextIdsKey
+
+    if (!data.truncated) {
+      if (useBounds && reqBounds) loadedBounds = reqBounds
+      else allDataLoaded = true
+    } else if (useBounds) {
+      loadedBounds = null
+    }
+
+    if (pointsChanged) {
+      mapPage.value = 1
+      renderMarkers()
+    }
 
     if (!useBounds && !skipFit && points.value.length) {
       const inSolo = surakartaCtl
@@ -251,6 +272,10 @@ async function loadPoints(useBounds, { skipFit = false } = {}) {
 
 function onMoveEnd() {
   if (skipNextMove) { skipNextMove = false; return }
+  // Jangan reset cluster/spiderfy jika semua titik di area ini sudah dimuat atau sedang spiderfy aktif
+  if (cluster?._spiderfied) return
+  if (allDataLoaded) return
+  if (!truncated.value && loadedBounds && map && loadedBounds.contains(map.getBounds())) return
   clearTimeout(fetchTimer)
   fetchTimer = setTimeout(() => loadPoints(true), 300)
 }
@@ -354,14 +379,69 @@ function initMap() {
     fitInitial: true,
   })
 
-  // Pecah cluster otomatis saat zoom in ke level jalan (zoom >= 17) agar titik tiang menyebar jelas
+  // Klik cluster menyebar bertingkat (klik 1 -> pecah sub-cluster, klik lagi -> pecah lagi, dst sampai spiderfy)
   cluster = L.markerClusterGroup({
     chunkedLoading: true,
-    maxClusterRadius: 35,
-    disableClusteringAtZoom: 17,
-    spiderfyOnMaxZoom: true,
+    maxClusterRadius: 42,
+    disableClusteringAtZoom: 18,
+    zoomToBoundsOnClick: false,
+    spiderfyOnMaxZoom: false,
+    spiderfyDistanceMultiplier: 1.6,
     showCoverageOnHover: false,
+    animate: true,
   }).addTo(map)
+
+  cluster.on('clusterclick', (e) => {
+    const c = e.layer
+    if (!c || !map) return
+
+    const currentZoom = map.getZoom()
+    const clusterBounds = c.getBounds()
+
+    // Cari level zoom terdekat tempat cluster ini mulai terpecah (> 1 sub-cluster / marker)
+    let bottom = c
+    while (
+      bottom._childClusters &&
+      bottom._childClusters.length === 1 &&
+      (!bottom._markers || bottom._markers.length === 0)
+    ) {
+      bottom = bottom._childClusters[0]
+    }
+    const minSplitZoom = (bottom._zoom ?? Math.floor(currentZoom)) + 1
+    const ne = clusterBounds.getNorthEast()
+    const sw = clusterBounds.getSouthWest()
+    const isTightPoint = ne.distanceTo(sw) < 15
+
+    // Jika titik menumpuk sangat rapat & berjumlah kecil, atau sudah di zoom dekat -> langsung mekar (spiderfy)
+    if (
+      currentZoom >= 17.5 ||
+      (isTightPoint && (c.getChildCount() <= 10 || currentZoom >= 16)) ||
+      minSplitZoom >= 18
+    ) {
+      if (minSplitZoom >= 18 && c.getChildCount() > 10 && currentZoom < 16.5) {
+        map.setView(c.getLatLng(), Math.min(17, currentZoom + 1.75), { animate: true })
+        return
+      }
+      c.spiderfy()
+      return
+    }
+
+    // Naikkan zoom bertahap agar tiap klik memecah cluster menjadi cluster lebih kecil / titik individual
+    const boundsZoom = map.getBoundsZoom(clusterBounds, false, L.point(60, 60))
+    let nextZoom = Math.max(currentZoom + 1.5, minSplitZoom)
+    if (boundsZoom > currentZoom + 1.5) {
+      nextZoom = Math.min(nextZoom, Math.max(currentZoom + 1.75, minSplitZoom))
+    }
+    nextZoom = Math.min(17.5, nextZoom)
+
+    if (nextZoom <= currentZoom + 0.1) {
+      c.spiderfy()
+      return
+    }
+
+    map.setView(c.getLatLng(), nextZoom, { animate: true })
+  })
+
   map.on('moveend', onMoveEnd)
 }
 
