@@ -63,26 +63,32 @@ let fetchTimer = null
 let abortCtl = null
 let skipNextMove = false
 let popupOpen = false
+let spider = null // { uid, layer } sebaran tiang dari titik yang diklik
 let allDataLoaded = false
 let loadedBounds = null
 let loadedIdsKey = ''
 
 // Cached custom marker icons (Hijau = Aktif/Berizin, Merah = Tidak Aktif)
-const createPinIcon = (fillColor, ringColor) =>
+const createPinIcon = (fillColor, ringColor, count = 1) =>
   L.divIcon({
     className: 'custom-tiang-pin',
     html: `<svg width="26" height="34" viewBox="0 0 26 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 4px rgba(15,23,42,0.35))">
       <path d="M13 1C6.925 1 2 5.925 2 12C2 20.25 13 32.5 13 32.5C13 32.5 24 20.25 24 12C24 5.925 19.075 1 13 1Z" fill="${fillColor}" stroke="#FFFFFF" stroke-width="2"/>
-      <circle cx="13" cy="12" r="4.5" fill="#FFFFFF"/>
-      <circle cx="13" cy="12" r="2.2" fill="${ringColor}"/>
+      ${count > 1
+        ? `<circle cx="13" cy="12" r="7" fill="#FFFFFF"/><text x="13" y="15.8" text-anchor="middle" font-size="11" font-weight="700" fill="${ringColor}">${count}</text>`
+        : `<circle cx="13" cy="12" r="4.5" fill="#FFFFFF"/><circle cx="13" cy="12" r="2.2" fill="${ringColor}"/>`}
     </svg>`,
     iconSize: [26, 34],
     iconAnchor: [13, 33],
     popupAnchor: [0, -30],
   })
 
-const activePinIcon = createPinIcon('#16a34a', '#15803d')
-const inactivePinIcon = createPinIcon('#dc2626', '#b91c1c')
+const pinIcons = {}
+function pinIcon(aktif, count = 1) {
+  return (pinIcons[`${aktif}-${count}`] ??= aktif
+    ? createPinIcon('#16a34a', '#15803d', count)
+    : createPinIcon('#dc2626', '#b91c1c', count))
+}
 
 const kecamatanOptions = computed(() => [...new Set(props.wilayah.map((w) => w.kecamatan).filter(Boolean))])
 const kelurahanOptions = computed(() => [
@@ -235,8 +241,8 @@ function onMoveEnd() {
 }
 
 function refreshView() {
-  // Muat ulang menghapus semua marker, jadi popup yang sedang terbuka ikut tertutup
-  if (popupOpen) return
+  // Muat ulang menghapus semua marker, jadi popup / sebaran yang sedang terbuka ikut tertutup
+  if (popupOpen || spider) return
   // Jangan reset cluster/spiderfy jika semua titik di area ini sudah dimuat atau sedang spiderfy aktif
   if (cluster?._spiderfied) return
   if (allDataLoaded) return
@@ -409,6 +415,7 @@ function initMap() {
   })
 
   map.on('moveend', onMoveEnd)
+  map.on('click zoomstart', closeSpider)
   map.on('popupopen', () => { popupOpen = true; clearTimeout(fetchTimer) })
   map.on('popupclose', () => { popupOpen = false; refreshView() })
 }
@@ -420,20 +427,14 @@ function switchBase(layerKey) {
   baseKey.value = layerKey
 }
 
-function popupHtml(p) {
+function popupHtml(p, t) {
   const row = (label, html) =>
     `<div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid #eef1ee;font-size:12px;">
       <span style="flex:0 0 78px;color:#64748b;">${label}</span>
       <span style="flex:1;color:#0f172a;font-weight:600;word-break:break-word;">${html || '-'}</span>
     </div>`
 
-  const tiang = p.tiang
-    .map((t) => row(
-      esc(t.n_provider),
-      `ODP ${t.odp ? 'Ada' : 'Tidak Ada'} · <span style="color:${t.status_izin === 'berizin' ? '#15803d' : '#b91c1c'}">${esc(getIzinText(t.status_izin))}</span>`,
-    ))
-    .join('')
-
+  const urutan = p.tiang.length > 1 ? ` · tiang ${p.tiang.indexOf(t) + 1} dari ${p.tiang.length}` : ''
   const safe = (u) => (/^https?:\/\//i.test(u || '') ? esc(u) : null)
   const sijali = safe(p.sijali_link)
   const maps = safe(p.maps_url)
@@ -442,34 +443,75 @@ function popupHtml(p) {
 
   return `
     <div style="font-family:inherit">
-      <div style="background:${p.is_aktif ? '#15803d' : '#b91c1c'};color:#fff;padding:10px 28px 10px 12px;">
-        <div style="font-weight:700;font-size:14px;line-height:1.3;">${esc(p.name)}</div>
+      <div style="background:${t.status_izin === 'berizin' ? '#15803d' : '#b91c1c'};color:#fff;padding:10px 28px 10px 12px;">
+        <div style="font-weight:700;font-size:14px;line-height:1.3;">${esc(t.n_provider)}</div>
         <div style="font-size:11px;margin-top:2px;">${esc(p.kelurahan) || '-'}, ${esc(p.kecamatan) || '-'}</div>
       </div>
       <div style="padding:8px 12px 12px;max-height:50vh;overflow-y:auto;">
-        ${row('Titik', `#${esc(p.provider_id)}`)}
+        ${row('Titik', `#${esc(p.provider_id)}${urutan}`)}
+        ${row('ODP', t.odp ? 'Ada' : 'Tidak Ada')}
+        ${row('Izin', esc(getIzinText(t.status_izin)))}
         ${row('Kode Foto', esc(p.foto))}
         ${row('Utilitas', esc(p.utilitas))}
         ${row('Sijali', esc(p.sijali))}
         ${row('Tgl Survey', esc(p.surveyed_at))}
-        <div style="margin:8px 0 2px;font-size:10px;font-weight:700;letter-spacing:.5px;color:#475569;">${p.tiang.length} TIANG DI TITIK INI</div>
-        ${tiang}
         ${sijali ? link(sijali, 'Buka Sijali', '#fef3c7', '#92400e') : ''}
         ${maps ? link(maps, 'Lihat lokasi', '#cfe8ff', '#0b4f8a') : ''}
       </div>
     </div>`
 }
 
+function popupOptions() {
+  const maxWidth = Math.min(340, window.innerWidth - 48)
+  return { minWidth: Math.min(280, maxWidth), maxWidth, className: 'titik-popup' }
+}
+
+function closeSpider() {
+  if (!spider) return
+  const { layer } = spider
+  spider = null
+  layer.remove()
+  refreshView()
+}
+
+// Sebarkan tiang di satu titik melingkar (jarak piksel); pin titik tetap di koordinat asli
+function openSpider(p, marker) {
+  const uid = p.uid
+  const wasOpen = spider?.uid === uid
+  closeSpider()
+  if (wasOpen) return
+
+  clearTimeout(fetchTimer)
+  const center = marker.getLatLng()
+  const origin = map.latLngToLayerPoint(center)
+  const radius = 44 + p.cocok.length * 4
+  const layer = L.layerGroup()
+  p.cocok.forEach((t, i) => {
+    const angle = (2 * Math.PI * i) / p.cocok.length - Math.PI / 2
+    const pos = map.layerPointToLatLng(origin.add([radius * Math.cos(angle), radius * Math.sin(angle)]))
+    L.polyline([center, pos], { color: '#334155', weight: 1.5, opacity: 0.7, interactive: false }).addTo(layer)
+    L.marker(pos, {
+      icon: pinIcon(t.status_izin === 'berizin'),
+      title: `${t.n_provider} (${getIzinText(t.status_izin)})`,
+      zIndexOffset: 1000,
+    }).bindPopup(() => popupHtml(p, t), popupOptions()).addTo(layer)
+  })
+  spider = { uid, layer: layer.addTo(map) }
+}
+
 function renderMarkers() {
   if (!cluster) return
+  closeSpider()
   cluster.clearLayers()
   Object.keys(markerById).forEach((k) => delete markerById[k])
-  const maxWidth = Math.min(340, window.innerWidth - 48)
   const markers = points.value.map((p) => {
     const m = L.marker([p.coordinates.lat, p.coordinates.lng], {
-      icon: p.is_aktif ? activePinIcon : inactivePinIcon,
-      title: `${p.name} (${getIzinText(p.status_izin)})`,
-    }).bindPopup(() => popupHtml(p), { minWidth: Math.min(280, maxWidth), maxWidth, className: 'titik-popup' })
+      icon: pinIcon(p.is_aktif, p.cocok.length),
+      title: `${p.cocok.map((t) => t.n_provider).join(', ')} (${getIzinText(p.status_izin)})`,
+    })
+    // satu tiang: langsung kartu; lebih dari satu: menyebar dulu
+    if (p.cocok.length > 1) m.on('click', () => openSpider(p, m))
+    else m.bindPopup(() => popupHtml(p, p.cocok[0]), popupOptions()).on('click', closeSpider)
     markerById[p.uid] = m
     return m
   })
@@ -479,7 +521,10 @@ function renderMarkers() {
 function handleSelectProvider(p) {
   const m = markerById[p.uid]
   if (!map || !m) return
-  cluster.zoomToShowLayer(m, () => m.openPopup())
+  cluster.zoomToShowLayer(m, () => {
+    if (p.cocok.length === 1) m.openPopup()
+    else if (spider?.uid !== p.uid) openSpider(p, m)
+  })
 }
 </script>
 
