@@ -40,7 +40,7 @@ const emptyFilter = () => ({
   kecamatan: 'all',
   kelurahan: 'all',
   jalan: 'all',
-  status: 'all', // 'all' | 'aktif' | 'tidak_aktif'
+  status: 'all', // 'all' | 'berizin' | 'tidak_berizin' | 'kosong'
 })
 
 // filter yang dipakai di peta (diisi saat TAMPILKAN) vs isian form
@@ -68,7 +68,7 @@ let allDataLoaded = false
 let loadedBounds = null
 let loadedIdsKey = ''
 
-// Cached custom marker icons (Hijau = Aktif/Berizin, Merah = Tidak Aktif)
+// Cached custom marker icons (warna mengikuti status izin)
 const createPinIcon = (fillColor, ringColor, count = 1) =>
   L.divIcon({
     className: 'custom-tiang-pin',
@@ -83,11 +83,18 @@ const createPinIcon = (fillColor, ringColor, count = 1) =>
     popupAnchor: [0, -30],
   })
 
+// null = status izin belum diisi di data
+const IZIN = {
+  berizin: { text: 'Berizin', fill: '#16a34a', dark: '#15803d' },
+  tidak_berizin: { text: 'Tidak Berizin', fill: '#dc2626', dark: '#b91c1c' },
+  kosong: { text: 'Belum Ada Data Izin', fill: '#64748b', dark: '#475569' },
+}
+const izin = (status) => IZIN[status] || IZIN.kosong
+
 const pinIcons = {}
-function pinIcon(aktif, count = 1) {
-  return (pinIcons[`${aktif}-${count}`] ??= aktif
-    ? createPinIcon('#16a34a', '#15803d', count)
-    : createPinIcon('#dc2626', '#b91c1c', count))
+function pinIcon(status, count = 1) {
+  const { fill, dark } = izin(status)
+  return (pinIcons[`${status}-${count}`] ??= createPinIcon(fill, dark, count))
 }
 
 const kecamatanOptions = computed(() => [...new Set(props.wilayah.map((w) => w.kecamatan).filter(Boolean))])
@@ -111,9 +118,10 @@ const points = computed(() => {
       const tiang = p.tiang?.length
         ? p.tiang
         : [{ id: null, n_provider: p.name || 'Provider', odp: false, status_izin: null }]
-      // warna dan status mengikuti provider yang difilter
-      const cocok = provider === 'all' ? tiang : tiang.filter((t) => t.n_provider === provider)
-      const statusIzin = titikIzin(cocok)
+      // warna dan sebaran hanya memakai tiang yang lolos filter
+      const cocok = tiang.filter((t) =>
+        (provider === 'all' || t.n_provider === provider) &&
+        (status === 'all' || (t.status_izin || 'kosong') === status))
       return {
         ...p,
         uid: p.id,
@@ -121,17 +129,15 @@ const points = computed(() => {
         name: tiang.map((t) => t.n_provider).join(', '),
         tiang,
         cocok,
-        status_izin: statusIzin,
-        is_aktif: statusIzin === 'berizin',
+        status_izin: titikIzin(cocok),
       }
     })
-    .filter((p) => p.cocok.length && (status === 'all' || p.is_aktif === (status === 'aktif')))
+    .filter((p) => p.cocok.length)
 })
 
-// Berizin hanya jika semua tiang berizin; satu tidak berizin membuat titik tidak berizin
+// Sama dengan kolom KETERANGAN di data SHP: titik berizin jika minimal satu tiang berizin
 function titikIzin(tiang) {
-  if (tiang.some((t) => t.status_izin === 'tidak_berizin')) return 'tidak_berizin'
-  return tiang.every((t) => t.status_izin === 'berizin') ? 'berizin' : null
+  return ['berizin', 'tidak_berizin'].find((s) => tiang.some((t) => t.status_izin === s)) ?? null
 }
 
 // daftar hasil di panel: client-side paging dari titik tiang yang sudah dimuat
@@ -157,11 +163,7 @@ function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
-function getIzinText(statusIzin) {
-  if (statusIzin === 'berizin') return 'Berizin'
-  if (statusIzin === 'tidak_berizin') return 'Tidak Berizin'
-  return 'Belum Diverifikasi'
-}
+const getIzinText = (status) => izin(status).text
 
 function filterParams() {
   const f = applied.value
@@ -171,6 +173,7 @@ function filterParams() {
   if (f.kecamatan !== 'all') q.kecamatan = f.kecamatan
   if (f.kelurahan !== 'all') q.kelurahan = f.kelurahan
   if (f.jalan !== 'all') q.jalan = f.jalan
+  if (f.status !== 'all') q.status = f.status
   return q
 }
 
@@ -252,21 +255,12 @@ function refreshView() {
 }
 
 function applyFilter() {
-  const prevServerParams = JSON.stringify(filterParams())
   applied.value = { ...draft.value }
-  const nextServerParams = JSON.stringify(filterParams())
 
   if (!hasActiveFilter.value) {
     skipNextMove = true
     surakartaCtl?.resetView(false)
     loadPoints(false, { skipFit: true })
-    return
-  }
-
-  // Jika hanya filter status (client-side) yang berubah, cukup render ulang marker tanpa fetch ulang
-  if (prevServerParams === nextServerParams && rawPoints.value.length) {
-    mapPage.value = 1
-    renderMarkers()
     return
   }
 
@@ -443,7 +437,7 @@ function popupHtml(p, t) {
 
   return `
     <div style="font-family:inherit">
-      <div style="background:${t.status_izin === 'berizin' ? '#15803d' : '#b91c1c'};color:#fff;padding:10px 28px 10px 12px;">
+      <div style="background:${izin(t.status_izin).dark};color:#fff;padding:10px 28px 10px 12px;">
         <div style="font-weight:700;font-size:14px;line-height:1.3;">${esc(t.n_provider)}</div>
         <div style="font-size:11px;margin-top:2px;">${esc(p.kelurahan) || '-'}, ${esc(p.kecamatan) || '-'}</div>
       </div>
@@ -491,7 +485,7 @@ function openSpider(p, marker) {
     const pos = map.layerPointToLatLng(origin.add([radius * Math.cos(angle), radius * Math.sin(angle)]))
     L.polyline([center, pos], { color: '#334155', weight: 1.5, opacity: 0.7, interactive: false }).addTo(layer)
     L.marker(pos, {
-      icon: pinIcon(t.status_izin === 'berizin'),
+      icon: pinIcon(t.status_izin),
       title: `${t.n_provider} (${getIzinText(t.status_izin)})`,
       zIndexOffset: 1000,
     }).bindPopup(() => popupHtml(p, t), popupOptions()).addTo(layer)
@@ -506,7 +500,7 @@ function renderMarkers() {
   Object.keys(markerById).forEach((k) => delete markerById[k])
   const markers = points.value.map((p) => {
     const m = L.marker([p.coordinates.lat, p.coordinates.lng], {
-      icon: pinIcon(p.is_aktif, p.cocok.length),
+      icon: pinIcon(p.status_izin, p.cocok.length),
       title: `${p.cocok.map((t) => t.n_provider).join(', ')} (${getIzinText(p.status_izin)})`,
     })
     // satu tiang: langsung kartu; lebih dari satu: menyebar dulu
@@ -568,15 +562,11 @@ function handleSelectProvider(p) {
 
       <!-- Bottom-Left Status Color Legend -->
       <div class="fixed bottom-4 left-4 z-30 rounded-xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur">
-        <p class="mb-1.5 font-bold uppercase tracking-wider text-[10px] text-slate-500">Status Tiang</p>
+        <p class="mb-1.5 font-bold uppercase tracking-wider text-[10px] text-slate-500">Status Izin</p>
         <div class="flex flex-col gap-1.5">
-          <div class="flex items-center gap-2 text-slate-700 font-medium">
-            <span class="h-2.5 w-2.5 rounded-full bg-green-600 ring-2 ring-green-200"></span>
-            <span>Aktif (Berizin)</span>
-          </div>
-          <div class="flex items-center gap-2 text-slate-700 font-medium">
-            <span class="h-2.5 w-2.5 rounded-full bg-red-600 ring-2 ring-red-200"></span>
-            <span>Tidak Aktif / Belum Diverifikasi</span>
+          <div v-for="(m, key) in IZIN" :key="key" class="flex items-center gap-2 text-slate-700 font-medium">
+            <span class="h-2.5 w-2.5 rounded-full" :style="{ background: m.fill }"></span>
+            <span>{{ m.text }}</span>
           </div>
         </div>
       </div>
@@ -639,12 +629,11 @@ function handleSelectProvider(p) {
               </select>
             </div>
             <div>
-              <label class="mb-1 block font-semibold">Status Tiang</label>
+              <label class="mb-1 block font-semibold">Status Izin</label>
               <select v-model="draft.status"
                 class="w-full rounded-md border border-gray-300 bg-white px-2 py-2">
                 <option value="all">Semua Status</option>
-                <option value="aktif">Aktif (Berizin)</option>
-                <option value="tidak_aktif">Tidak Aktif / Belum Diverifikasi</option>
+                <option v-for="key in ['berizin', 'tidak_berizin', 'kosong']" :key="key" :value="key">{{ IZIN[key].text }}</option>
               </select>
             </div>
             <div>
@@ -670,7 +659,7 @@ function handleSelectProvider(p) {
                     <div class="flex items-center gap-1.5">
                       <span
                         class="h-2.5 w-2.5 shrink-0 rounded-full"
-                        :class="point.is_aktif ? 'bg-green-600' : 'bg-red-600'"
+                        :style="{ background: izin(point.status_izin).fill }"
                       ></span>
                       <p class="text-sm font-semibold">{{ point.name || 'Provider' }}</p>
                     </div>
@@ -679,7 +668,7 @@ function handleSelectProvider(p) {
                   </div>
                   <Badge
                     variant="secondary"
-                    :class="point.is_aktif ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'"
+                    :style="{ color: izin(point.status_izin).dark }"
                   >
                     {{ getIzinText(point.status_izin) }}
                   </Badge>

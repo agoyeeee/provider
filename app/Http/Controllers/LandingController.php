@@ -210,6 +210,7 @@ class LandingController extends Controller
             'south' => 'nullable|numeric', 'north' => 'nullable|numeric',
             'kecamatan' => 'nullable|string', 'kelurahan' => 'nullable|string',
             'jalan' => 'nullable|string', 'provider' => 'nullable|string', 'q' => 'nullable|string|max:100',
+            'status' => 'nullable|in:berizin,tidak_berizin,kosong',
         ]);
 
         $q = Provider::query()->whereNotNull('x')->whereNotNull('y');
@@ -220,8 +221,12 @@ class LandingController extends Controller
             if (!empty($v[$f])) $q->where($f, $v[$f]);
         }
         if (!empty($v['jalan'])) $q->where('sijali', $v['jalan']);
-        if (!empty($v['provider'])) {
-            $q->whereHas('tiang', fn($t) => $t->where('n_provider', $v['provider']));
+        // provider dan status harus cocok pada tiang yang sama
+        if (!empty($v['provider']) || !empty($v['status'])) {
+            $q->whereHas('tiang', function ($t) use ($v) {
+                if (!empty($v['provider'])) $t->where('n_provider', $v['provider']);
+                if (!empty($v['status'])) $t->where('status_izin', $v['status'] === 'kosong' ? null : $v['status']);
+            });
         }
         if (!empty($v['q'])) {
             $like = '%' . addcslashes($v['q'], '%_\\') . '%';

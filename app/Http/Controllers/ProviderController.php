@@ -91,7 +91,6 @@ class ProviderController extends Controller
                 'x' => $item->x,
                 'y' => $item->y,
                 'foto' => $item->foto,
-                'foto_url' => $item->foto_url,
                 'tgl_survey' => $item->tgl_survey?->format('Y-m-d'),
                 'id_user' => $item->id_user,
                 'user' => $item->user,
@@ -144,7 +143,7 @@ class ProviderController extends Controller
             'sijali' => 'nullable|string|max:255',
             'x' => 'nullable|numeric',
             'y' => 'nullable|numeric',
-            'foto' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'foto' => 'nullable|string|max:255',
             'tgl_survey' => 'nullable|date',
         ]);
 
@@ -155,15 +154,12 @@ class ProviderController extends Controller
             'sijali',
             'x',
             'y',
+            'foto',
             'tgl_survey',
         ]);
 
         // Wilayah tetap (hanya Surakarta); pemilik data = user yang login
         $data += ['provinsi' => 'Jawa Tengah', 'kota' => 'Surakarta', 'id_user' => $request->user()?->id];
-
-        if ($request->hasFile('foto')) {
-            $data['foto'] = $request->file('foto')->store('provider_photos', 'public');
-        }
 
         DB::transaction(function () use ($data, $request) {
             $provider = Provider::create($data);
@@ -192,7 +188,7 @@ class ProviderController extends Controller
             'sijali' => 'nullable|string|max:255',
             'x' => 'nullable|numeric',
             'y' => 'nullable|numeric',
-            'foto' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'foto' => 'nullable|string|max:255',
             'tgl_survey' => 'nullable|date',
         ]);
 
@@ -203,16 +199,9 @@ class ProviderController extends Controller
             'sijali',
             'x',
             'y',
+            'foto',
             'tgl_survey',
         ]);
-
-        if ($request->hasFile('foto')) {
-            // Delete old photo if exists
-            if ($provider->foto) {
-                Storage::disk('public')->delete($provider->foto);
-            }
-            $data['foto'] = $request->file('foto')->store('provider_photos', 'public');
-        }
 
         DB::transaction(function () use ($provider, $data, $request) {
             $provider->update($data);

@@ -108,7 +108,7 @@ const form = ref({
     sijali: '',
     x: '',
     y: '',
-    foto: null,
+    foto: '',
     tgl_survey: '',
 })
 
@@ -123,9 +123,6 @@ const filterKelurahan = ref(props.filters?.kelurahan || 'all')
 const filterSijali = ref(props.filters?.sijali || 'all')
 const filterNProvider = ref(props.filters?.n_provider || 'all')
 
-// File input ref
-const fotoInput = ref(null)
-
 // Reset form
 const resetForm = () => {
     form.value = {
@@ -136,11 +133,8 @@ const resetForm = () => {
         sijali: '',
         x: '',
         y: '',
-        foto: null,
+        foto: '',
         tgl_survey: '',
-    }
-    if (fotoInput.value) {
-        fotoInput.value.value = ''
     }
 }
 
@@ -163,7 +157,7 @@ const openEditDialog = (provider) => {
         sijali: provider.sijali || '',
         x: provider.x || '',
         y: provider.y || '',
-        foto: null,
+        foto: provider.foto || '',
         tgl_survey: provider.tgl_survey || '',
     }
     showEditDialog.value = true
@@ -181,13 +175,10 @@ const openDetailDialog = (provider) => {
     showDetailDialog.value = true
 }
 
-// Handle file change
-const handleFileChange = (event) => {
-    const file = event.target.files[0]
-    if (file) {
-        form.value.foto = file
-    }
-}
+const izinMeta = (status) => ({
+    berizin: { text: 'Berizin', class: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' },
+    tidak_berizin: { text: 'Tidak Berizin', class: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' },
+}[status] || { text: 'Belum Ada Data', class: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300' })
 
 // ---- Import Excel: template -> cek file (preview) -> import (commit) ----
 const showImportDialog = ref(false)
@@ -600,9 +591,9 @@ const formatDate = (dateStr) => {
                                         <TableHead>Kota</TableHead>
                                         <TableHead>Kecamatan</TableHead>
                                         <TableHead>Kelurahan</TableHead>
-                                        <TableHead>Provider</TableHead>
+                                        <TableHead>Tiang (Provider · ODP · Izin)</TableHead>
                                         <TableHead>Sijali</TableHead>
-                                        <TableHead>ODP</TableHead>
+                                        <TableHead>Kode Foto</TableHead>
                                         <TableHead>Tgl Survey</TableHead>
                                         <TableHead class="text-center">Aksi</TableHead>
                                     </TableRow>
@@ -622,9 +613,15 @@ const formatDate = (dateStr) => {
                                         <TableCell>{{ provider.kecamatan || '-' }}</TableCell>
                                         <TableCell>{{ provider.kelurahan || '-' }}</TableCell>
                                         <TableCell>
-                                            <Badge variant="secondary">
-                                                {{ provider.n_provider || '-' }}
-                                            </Badge>
+                                            <div v-for="t in provider.tiang" :key="t.id"
+                                                class="flex items-center gap-2 whitespace-nowrap py-0.5 text-xs">
+                                                <Badge variant="secondary">{{ t.n_provider }}</Badge>
+                                                <span>ODP {{ t.odp ? 'Ada' : 'Tidak Ada' }}</span>
+                                                <span :class="['rounded px-1.5 py-0.5', izinMeta(t.status_izin).class]">
+                                                    {{ izinMeta(t.status_izin).text }}
+                                                </span>
+                                            </div>
+                                            <span v-if="!provider.tiang.length">-</span>
                                         </TableCell>
                                         <TableCell>
                                             <template v-if="provider.sijali_link">
@@ -640,7 +637,7 @@ const formatDate = (dateStr) => {
                                         </TableCell>
                                         <TableCell>
                                             <span class="font-mono text-sm">{{
-                                                provider.odp || '-'
+                                                provider.foto || '-'
                                                 }}</span>
                                         </TableCell>
                                         <TableCell>{{ formatDate(provider.tgl_survey) }}</TableCell>
@@ -801,11 +798,10 @@ const formatDate = (dateStr) => {
                             <Input id="add-tgl_survey" v-model="form.tgl_survey" type="date"
                                 class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:[color-scheme:dark]" />
                         </div>
-                        <!-- Foto -->
-                        <div class="space-y-2 md:col-span-2">
-                            <Label for="add-foto">Foto</Label>
-                            <Input id="add-foto" ref="fotoInput" type="file" accept="image/*"
-                                @change="handleFileChange" />
+                        <!-- Kode Foto -->
+                        <div class="space-y-2">
+                            <Label for="add-foto">Kode Foto</Label>
+                            <Input id="add-foto" v-model="form.foto" placeholder="Contoh: BNJ410" />
                         </div>
                     </div>
 
@@ -890,17 +886,10 @@ const formatDate = (dateStr) => {
                             <Input id="edit-tgl_survey" v-model="form.tgl_survey" type="date" />
                         </div>
 
-                        <!-- Foto -->
-                        <div class="space-y-2 md:col-span-2">
-                            <Label for="edit-foto">Foto</Label>
-                            <div v-if="selectedProvider?.foto_url" class="mb-2">
-                                <img :src="selectedProvider.foto_url" alt="Current photo"
-                                    class="h-24 w-auto rounded-lg object-cover" />
-                            </div>
-                            <Input id="edit-foto" type="file" accept="image/*" @change="handleFileChange" />
-                            <p class="text-xs text-gray-500">
-                                Biarkan kosong jika tidak ingin mengubah foto
-                            </p>
+                        <!-- Kode Foto -->
+                        <div class="space-y-2">
+                            <Label for="edit-foto">Kode Foto</Label>
+                            <Input id="edit-foto" v-model="form.foto" placeholder="Contoh: BNJ410" />
                         </div>
                     </div>
 
@@ -1044,8 +1033,8 @@ const formatDate = (dateStr) => {
                 <DialogHeader>
                     <DialogTitle>Hapus {{ selectedIds.size }} Data Provider</DialogTitle>
                     <DialogDescription>
-                        Apakah Anda yakin ingin menghapus {{ selectedIds.size }} data yang dipilih beserta tiang dan
-                        fotonya? Tindakan ini tidak dapat dibatalkan.
+                        Apakah Anda yakin ingin menghapus {{ selectedIds.size }} data yang dipilih beserta
+                        tiangnya? Tindakan ini tidak dapat dibatalkan.
                     </DialogDescription>
                 </DialogHeader>
                 <p v-if="selectedIds.size === pagination.total" class="text-sm font-semibold text-red-600">
@@ -1062,22 +1051,40 @@ const formatDate = (dateStr) => {
 
         <!-- Detail Dialog -->
         <Dialog v-model:open="showDetailDialog">
-            <DialogContent class="max-w-2xl">
+            <DialogContent class="max-w-2xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Detail Provider</DialogTitle>
                 </DialogHeader>
                 <div v-if="detailProvider" class="space-y-4">
-                    <!-- Foto -->
-                    <div v-if="detailProvider.foto_url" class="flex justify-center">
-                        <img :src="detailProvider.foto_url" alt="Provider photo"
-                            class="max-h-48 rounded-lg object-cover" />
+                    <!-- Tiang: satu baris per provider -->
+                    <div class="overflow-x-auto rounded border">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Provider ({{ detailProvider.jml_tiang }} tiang)</TableHead>
+                                    <TableHead>ODP</TableHead>
+                                    <TableHead>Status Izin</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                <TableRow v-for="t in detailProvider.tiang" :key="t.id">
+                                    <TableCell class="font-medium">{{ t.n_provider }}</TableCell>
+                                    <TableCell>{{ t.odp ? 'Ada' : 'Tidak Ada' }}</TableCell>
+                                    <TableCell>
+                                        <span :class="['rounded px-2 py-0.5 text-xs', izinMeta(t.status_izin).class]">
+                                            {{ izinMeta(t.status_izin).text }}
+                                        </span>
+                                    </TableCell>
+                                </TableRow>
+                            </TableBody>
+                        </Table>
                     </div>
 
                     <!-- Info Grid -->
                     <div class="grid grid-cols-2 gap-4 text-sm">
                         <div>
-                            <p class="text-gray-500">Nama Provider</p>
-                            <p class="font-medium">{{ detailProvider.n_provider || '-' }}</p>
+                            <p class="text-gray-500">Kode Foto</p>
+                            <p class="font-medium">{{ detailProvider.foto || '-' }}</p>
                         </div>
                         <div>
                             <p class="text-gray-500">Provinsi</p>
@@ -1102,10 +1109,6 @@ const formatDate = (dateStr) => {
                         <div>
                             <p class="text-gray-500">Utilitas</p>
                             <p class="font-medium">{{ detailProvider.utilitas || '-' }}</p>
-                        </div>
-                        <div>
-                            <p class="text-gray-500">ODP</p>
-                            <p class="font-medium">{{ detailProvider.odp || '-' }}</p>
                         </div>
                         <div>
                             <p class="text-gray-500">Sijali</p>
