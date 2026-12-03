@@ -5,11 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
-class Provider extends Model
+class Titik extends Model
 {
     use HasFactory;
 
-    protected $table = 'providers';
+    protected $table = 'titik';
 
     protected $fillable = [
         'provinsi',

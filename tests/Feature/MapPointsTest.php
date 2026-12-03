@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\Provider;
+use App\Models\Titik;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -25,7 +25,7 @@ class MapPointsTest extends TestCase
 
     private function titik(array $tiang): int
     {
-        $provider = Provider::create(['x' => 110.82, 'y' => -7.55]);
+        $provider = Titik::create(['x' => 110.82, 'y' => -7.55]);
         foreach ($tiang as $nama => $izin) {
             $provider->tiang()->create(['n_provider' => $nama, 'status_izin' => $izin]);
         }

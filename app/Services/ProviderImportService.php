@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\Provider;
+use App\Models\Titik;
 use App\Models\Tiang;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -90,7 +90,7 @@ class ProviderImportService
         }
 
         // Titik yang sudah ada di database, dikunci koordinat (6 desimal ~ 11 cm)
-        $existing = Provider::select('id', 'x', 'y')->get()
+        $existing = Titik::select('id', 'x', 'y')->get()
             ->mapWithKeys(fn($p) => [$this->coordKey($p->x, $p->y) => $p->id]);
 
         $rows = [];
@@ -122,7 +122,7 @@ class ProviderImportService
                     $seen[$key] = $rowNum;
                     if (isset($existing[$key])) {
                         $row['status'] = self::STATUS_TIMPA;
-                        $row['provider_id'] = $existing[$key];
+                        $row['titik_id'] = $existing[$key];
                     }
                 }
             }
@@ -153,14 +153,14 @@ class ProviderImportService
             if ($status === self::STATUS_BARU || ($status === self::STATUS_TIMPA && $allowOverwrite)) {
                 DB::transaction(function () use ($row, $userId, &$created, &$updated) {
                     $payload = $row['payload'] + ['id_user' => $userId];
-                    $provider = $row['provider_id'] ? Provider::find($row['provider_id']) : null;
+                    $provider = $row['titik_id'] ? Titik::find($row['titik_id']) : null;
 
                     if ($provider) {
                         // kolom kosong di Excel tidak menghapus nilai lama
                         $provider->update(array_filter($payload, fn($v) => $v !== null));
                         $updated++;
                     } else {
-                        $provider = Provider::create($payload);
+                        $provider = Titik::create($payload);
                         $created++;
                     }
 
@@ -371,7 +371,7 @@ class ProviderImportService
             'status' => $errors ? self::STATUS_ERROR : self::STATUS_BARU,
             'messages' => $errors,
             'label' => trim(($payload['kelurahan'] ?? '-') . ' / ' . ($payload['sijali'] ?? '-')),
-            'provider_id' => null,
+            'titik_id' => null,
             'payload' => $payload,
             'tiang' => $tiang,
         ];
@@ -380,23 +380,23 @@ class ProviderImportService
     /** Tandai tiang di database yang tidak ada di file (tidak dihapus). */
     private function markExtraTiang(array &$rows): void
     {
-        $ids = collect($rows)->where('status', self::STATUS_TIMPA)->pluck('provider_id')->all();
+        $ids = collect($rows)->where('status', self::STATUS_TIMPA)->pluck('titik_id')->all();
         if (!$ids) {
             return;
         }
-        $db = Tiang::whereIn('provider_id', $ids)->get()->groupBy('provider_id');
+        $db = Tiang::whereIn('titik_id', $ids)->get()->groupBy('titik_id');
 
         foreach ($rows as &$row) {
             if ($row['status'] !== self::STATUS_TIMPA) {
                 continue;
             }
             $inFile = collect($row['tiang'])->pluck('n_provider')->map(fn($n) => mb_strtolower($n));
-            $extra = ($db[$row['provider_id']] ?? collect())
+            $extra = ($db[$row['titik_id']] ?? collect())
                 ->pluck('n_provider')
                 ->reject(fn($n) => $inFile->contains(mb_strtolower($n)))
                 ->values()->all();
 
-            $row['messages'][] = "Menimpa titik #{$row['provider_id']}";
+            $row['messages'][] = "Menimpa titik #{$row['titik_id']}";
             if ($extra) {
                 $row['messages'][] = 'Tiang ada di database tapi tidak di file (tidak dihapus): ' . implode(', ', $extra);
             }

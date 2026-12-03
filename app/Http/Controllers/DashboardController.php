@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use App\Models\Provider;
+use App\Models\Titik;
 use App\Models\Tiang;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -14,10 +14,10 @@ class DashboardController extends Controller
     {
         return [
             'total_users' => User::count(),
-            'total_provider' => Provider::count(),
+            'total_provider' => Titik::count(),
             'total_provider_unique' => Tiang::distinct()->count('n_provider'),
-            'total_kecamatan' => Provider::distinct('kecamatan')->count('kecamatan'),
-            'total_kelurahan' => Provider::distinct('kelurahan')->count('kelurahan'),
+            'total_kecamatan' => Titik::distinct('kecamatan')->count('kecamatan'),
+            'total_kelurahan' => Titik::distinct('kelurahan')->count('kelurahan'),
         ];
     }
 
@@ -26,7 +26,7 @@ class DashboardController extends Controller
         $stats = self::statsSummary();
 
         // Get recent providers
-        $recent_providers = Provider::with(['user', 'tiang'])
+        $recent_providers = Titik::with(['user', 'tiang'])
             ->latest()
             ->limit(5)
             ->get()
@@ -36,7 +36,7 @@ class DashboardController extends Controller
             ]));
 
         // Provider by kecamatan
-        $provider_by_kecamatan = Provider::selectRaw('kecamatan, count(*) as count')
+        $provider_by_kecamatan = Titik::selectRaw('kecamatan, count(*) as count')
             ->whereNotNull('kecamatan')
             ->groupBy('kecamatan')
             ->get()
@@ -49,7 +49,7 @@ class DashboardController extends Controller
             });
 
         // Provider by kelurahan
-        $provider_by_kelurahan = Provider::selectRaw('kelurahan, count(*) as count')
+        $provider_by_kelurahan = Titik::selectRaw('kelurahan, count(*) as count')
             ->whereNotNull('kelurahan')
             ->groupBy('kelurahan')
             ->get()

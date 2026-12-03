@@ -10,12 +10,12 @@ class Tiang extends Model
 
     public const STATUS_IZIN = ['berizin', 'tidak_berizin'];
 
-    protected $fillable = ['provider_id', 'n_provider', 'odp', 'status_izin'];
+    protected $fillable = ['titik_id', 'n_provider', 'odp', 'status_izin'];
 
     protected $casts = ['odp' => 'boolean'];
 
-    public function provider()
+    public function titik()
     {
-        return $this->belongsTo(Provider::class);
+        return $this->belongsTo(Titik::class);
     }
 }

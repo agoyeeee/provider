@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Provider;
+use App\Models\Titik;
 use App\Models\Tiang;
 use App\Services\ProviderImportService;
 use App\Models\User;
@@ -27,7 +27,7 @@ class ProviderController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Provider::with(['user', 'tiang']);
+        $query = Titik::with(['user', 'tiang']);
 
         // Filter by kecamatan/kelurahan
         if ($request->filled('kecamatan')) {
@@ -65,10 +65,10 @@ class ProviderController extends Controller
             'total' => (clone $query)->count(),
             'totalKecamatan' => (clone $query)->whereNotNull('kecamatan')->distinct()->count('kecamatan'),
             'totalKelurahan' => (clone $query)->whereNotNull('kelurahan')->distinct()->count('kelurahan'),
-            'totalProvider' => Tiang::whereIn('provider_id', (clone $query)->select('providers.id'))
+            'totalProvider' => Tiang::whereIn('titik_id', (clone $query)->select('titik.id'))
                 ->distinct()->count('n_provider'),
         ];
-        $allIds = (clone $query)->pluck('providers.id');
+        $allIds = (clone $query)->pluck('titik.id');
 
         $perPage = in_array((int) $request->per_page, [5, 10, 25, 50]) ? (int) $request->per_page : 10;
         $paginator = $query->orderBy('created_at', 'desc')->paginate($perPage)->withQueryString();
@@ -103,9 +103,9 @@ class ProviderController extends Controller
 
         // Get unique values for filter dropdowns
         $filterOptions = [
-            'kecamatan' => Provider::distinct()->pluck('kecamatan')->filter()->values(),
-            'kelurahan' => Provider::distinct()->pluck('kelurahan')->filter()->values(),
-            'sijali' => Provider::distinct()->whereNotNull('sijali')->pluck('sijali')->filter()->values(),
+            'kecamatan' => Titik::distinct()->pluck('kecamatan')->filter()->values(),
+            'kelurahan' => Titik::distinct()->pluck('kelurahan')->filter()->values(),
+            'sijali' => Titik::distinct()->whereNotNull('sijali')->pluck('sijali')->filter()->values(),
             'n_provider' => Tiang::distinct()->orderBy('n_provider')->pluck('n_provider')->values(),
         ];
 
@@ -162,7 +162,7 @@ class ProviderController extends Controller
         $data += ['provinsi' => 'Jawa Tengah', 'kota' => 'Surakarta', 'id_user' => $request->user()?->id];
 
         DB::transaction(function () use ($data, $request) {
-            $provider = Provider::create($data);
+            $provider = Titik::create($data);
             $this->syncTiang($provider, $request->input('tiang', []));
         });
 
@@ -175,7 +175,7 @@ class ProviderController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $provider = Provider::findOrFail($id);
+        $provider = Titik::findOrFail($id);
 
         $request->validate([
             'kecamatan' => 'required|string|max:255',
@@ -217,7 +217,7 @@ class ProviderController extends Controller
      */
     public function destroy($id)
     {
-        $provider = Provider::findOrFail($id);
+        $provider = Titik::findOrFail($id);
 
         // Delete photo if exists
         if ($provider->foto) {
@@ -240,8 +240,8 @@ class ProviderController extends Controller
             'ids.*' => 'integer',
         ])['ids'];
 
-        $photos = Provider::whereIn('id', $ids)->whereNotNull('foto')->pluck('foto')->all();
-        $deleted = Provider::whereIn('id', $ids)->delete();
+        $photos = Titik::whereIn('id', $ids)->whereNotNull('foto')->pluck('foto')->all();
+        $deleted = Titik::whereIn('id', $ids)->delete();
         // foto dihapus setelah baris terhapus, agar tidak hilang kalau query gagal
         Storage::disk('public')->delete($photos);
 
@@ -257,7 +257,7 @@ class ProviderController extends Controller
         // PhpSpreadsheet menyimpan semua sel di memory: 5.343 titik = ~120MB
         ini_set('memory_limit', '512M');
 
-        $book = $this->import->export(Provider::with('tiang')->orderBy('id')->get());
+        $book = $this->import->export(Titik::with('tiang')->orderBy('id')->get());
 
         return response()->streamDownload(function () use ($book) {
             (new Xlsx($book))->save('php://output');
@@ -281,6 +281,7 @@ class ProviderController extends Controller
      */
     public function importPreview(Request $request)
     {
+        $this->raiseImportLimits();
         $request->validate(['file' => 'required|file|mimes:xlsx,xls|max:20480']);
 
         $token = (string) Str::uuid();
@@ -314,6 +315,7 @@ class ProviderController extends Controller
      */
     public function importCommit(Request $request)
     {
+        $this->raiseImportLimits();
         $data = $request->validate([
             'token' => 'required|uuid',
             'allow_overwrite' => 'boolean',
@@ -335,6 +337,7 @@ class ProviderController extends Controller
      */
     public function importErrors(string $token)
     {
+        $this->raiseImportLimits();
         abort_unless(Str::isUuid($token), 404);
         $path = Storage::disk('local')->path('provider_imports/' . $token . '.xlsx');
         abort_unless(file_exists($path), 404);
@@ -346,10 +349,17 @@ class ProviderController extends Controller
         }, 'import_provider_perlu_diperbaiki.xlsx');
     }
 
+    /** PhpSpreadsheet boros memory dan lambat: 7.772 titik = ~144MB, ~40 detik. */
+    private function raiseImportLimits(): void
+    {
+        ini_set('memory_limit', '512M');
+        set_time_limit(300);
+    }
+
     /**
      * Ganti daftar tiang titik dengan input form. status_izin lama dipertahankan per provider.
      */
-    private function syncTiang(Provider $provider, array $rows): void
+    private function syncTiang(Titik $provider, array $rows): void
     {
         $names = collect($rows)->pluck('n_provider')->map(fn($n) => trim($n));
         $provider->tiang()->whereNotIn('n_provider', $names)->delete();

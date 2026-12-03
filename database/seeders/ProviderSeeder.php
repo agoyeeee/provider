@@ -2,7 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Models\Provider;
+use App\Models\Titik;
 use Illuminate\Database\Seeder;
 
 class ProviderSeeder extends Seeder
@@ -35,7 +35,7 @@ class ProviderSeeder extends Seeder
                     $x = round($cx + mt_rand(-40, 40) / 10000, 7);
                     $y = round($cy + mt_rand(-40, 40) / 10000, 7);
 
-                    $provider = Provider::firstOrCreate(['x' => $x, 'y' => $y], [
+                    $provider = Titik::firstOrCreate(['x' => $x, 'y' => $y], [
                         'provinsi' => 'Jawa Tengah',
                         'kota' => 'Surakarta',
                         'kecamatan' => $kecamatan,
@@ -59,8 +59,8 @@ class ProviderSeeder extends Seeder
         }
 
         // Titik lama (kolom n_provider) yang belum punya tiang: salin jadi 1 tiang.
-        Provider::doesntHave('tiang')->whereNotNull('n_provider')->each(
-            fn(Provider $p) => $p->tiang()->create(['n_provider' => ucwords(strtolower($p->n_provider)), 'odp' => $p->sijali === 'Y'])
+        Titik::doesntHave('tiang')->whereNotNull('n_provider')->each(
+            fn(Titik $p) => $p->tiang()->create(['n_provider' => ucwords(strtolower($p->n_provider)), 'odp' => $p->sijali === 'Y'])
         );
     }
 }

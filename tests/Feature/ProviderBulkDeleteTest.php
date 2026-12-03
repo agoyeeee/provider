@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\Provider;
+use App\Models\Titik;
 use App\Models\Tiang;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -17,9 +17,9 @@ class ProviderBulkDeleteTest extends TestCase
         return (new User)->forceFill(['id' => 1, 'role' => $role]);
     }
 
-    private function titik(): Provider
+    private function titik(): Titik
     {
-        $p = Provider::create(['kecamatan' => 'Jebres', 'kelurahan' => 'Sewu']);
+        $p = Titik::create(['kecamatan' => 'Jebres', 'kelurahan' => 'Sewu']);
         $p->tiang()->create(['n_provider' => 'Telkom']);
 
         return $p;
@@ -33,8 +33,8 @@ class ProviderBulkDeleteTest extends TestCase
             ->delete(route('admin.provider.bulk-destroy'), ['ids' => [$a->id, $b->id]])
             ->assertRedirect();
 
-        $this->assertSame([$keep->id], Provider::pluck('id')->all());
-        $this->assertSame([$keep->id], Tiang::pluck('provider_id')->all());
+        $this->assertSame([$keep->id], Titik::pluck('id')->all());
+        $this->assertSame([$keep->id], Tiang::pluck('titik_id')->all());
     }
 
     public function test_empty_selection_and_non_admin_delete_nothing(): void
@@ -47,6 +47,6 @@ class ProviderBulkDeleteTest extends TestCase
         $this->actingAs($this->userWithRole('admin'))
             ->delete(route('admin.provider.bulk-destroy'), ['ids' => []])->assertSessionHasErrors('ids');
 
-        $this->assertSame(1, Provider::count());
+        $this->assertSame(1, Titik::count());
     }
 }

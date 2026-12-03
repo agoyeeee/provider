@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Provider;
+use App\Models\Titik;
 use App\Models\Tiang;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -40,38 +40,38 @@ class LandingController extends Controller
      */
     public function index()
     {
-        $latestSurvey = Provider::whereNotNull('tgl_survey')
+        $latestSurvey = Titik::whereNotNull('tgl_survey')
             ->orderByDesc('tgl_survey')
             ->first();
 
         $stats = [
-            'totalRecords' => Provider::count(),
+            'totalRecords' => Titik::count(),
             'uniqueProviders' => Tiang::pluck('n_provider')
                 ->map(fn($name) => $this->normalizeProviderName($name))
                 ->filter(fn($name) => $name !== '')
                 ->unique()
                 ->count(),
-            'coverageDistricts' => Provider::whereNotNull('kecamatan')
+            'coverageDistricts' => Titik::whereNotNull('kecamatan')
                 ->distinct('kecamatan')
                 ->count('kecamatan'),
-            'coverageVillages' => Provider::whereNotNull('kelurahan')
+            'coverageVillages' => Titik::whereNotNull('kelurahan')
                 ->distinct('kelurahan')
                 ->count('kelurahan'),
             // legacy values kept for backward compatibility
-            'coverageCities' => Provider::whereNotNull('kota')
+            'coverageCities' => Titik::whereNotNull('kota')
                 ->distinct('kota')
                 ->count('kota'),
-            'coverageProvinces' => Provider::whereNotNull('provinsi')
+            'coverageProvinces' => Titik::whereNotNull('provinsi')
                 ->distinct('provinsi')
                 ->count('provinsi'),
             'latestSurvey' => optional($latestSurvey?->tgl_survey)->format('Y-m-d'),
         ];
 
-        $featuredProviders = Provider::with('tiang')
+        $featuredProviders = Titik::with('tiang')
             ->latest('tgl_survey')
             ->limit(6)
             ->get()
-            ->map(function (Provider $provider) {
+            ->map(function (Titik $provider) {
                 return [
                     'id' => $provider->id,
                     'name' => $provider->n_provider_label,
@@ -91,7 +91,7 @@ class LandingController extends Controller
                 ];
             });
 
-        $coverage = Provider::query()
+        $coverage = Titik::query()
             ->select('kecamatan', DB::raw('COUNT(*) as total'))
             ->whereNotNull('kecamatan')
             ->groupBy('kecamatan')
@@ -103,7 +103,7 @@ class LandingController extends Controller
                 'total' => $row->total,
             ]);
 
-        $timeline = Provider::query()
+        $timeline = Titik::query()
             ->select(DB::raw('DATE(tgl_survey) as date'), DB::raw('COUNT(*) as total'))
             ->whereNotNull('tgl_survey')
             ->groupBy(DB::raw('DATE(tgl_survey)'))
@@ -115,10 +115,10 @@ class LandingController extends Controller
                 'total' => $row->total,
             ]);
 
-        $mapProviders = Provider::with('tiang')
+        $mapProviders = Titik::with('tiang')
             ->orderByDesc('tgl_survey')
             ->get()
-            ->map(function (Provider $provider) {
+            ->map(function (Titik $provider) {
                 return [
                     'id' => $provider->id,
                     'name' => $provider->n_provider_label,
@@ -157,17 +157,17 @@ class LandingController extends Controller
                 'berizin' => (int) ($permitCounts['berizin'] ?? 0),
                 'tidak_berizin' => (int) ($permitCounts['tidak_berizin'] ?? 0),
             ],
-            'list' => Tiang::with('provider:id,kecamatan,kelurahan,tgl_survey')
+            'list' => Tiang::with('titik:id,kecamatan,kelurahan,tgl_survey')
                 ->latest('id')
                 ->limit(12)
                 ->get()
                 ->map(fn(Tiang $t) => [
                     'id' => $t->id,
                     'provider' => $t->n_provider,
-                    'kecamatan' => $t->provider?->kecamatan,
-                    'kelurahan' => $t->provider?->kelurahan,
+                    'kecamatan' => $t->titik?->kecamatan,
+                    'kelurahan' => $t->titik?->kelurahan,
                     'status' => $t->status_izin,
-                    'submitted_at' => $t->provider?->tgl_survey?->format('Y-m-d'),
+                    'submitted_at' => $t->titik?->tgl_survey?->format('Y-m-d'),
                 ]),
         ];
 
@@ -191,10 +191,10 @@ class LandingController extends Controller
     public function map()
     {
         return Inertia::render('Landing/Map', [
-            'wilayah' => Provider::query()->whereNotNull('kelurahan')
+            'wilayah' => Titik::query()->whereNotNull('kelurahan')
                 ->distinct()->orderBy('kecamatan')->orderBy('kelurahan')->get(['kecamatan', 'kelurahan']),
             'providerOptions' => Tiang::query()->distinct()->orderBy('n_provider')->pluck('n_provider'),
-            'jalanOptions' => Provider::query()->whereNotNull('sijali')->distinct()->orderBy('sijali')->pluck('sijali'),
+            'jalanOptions' => Titik::query()->whereNotNull('sijali')->distinct()->orderBy('sijali')->pluck('sijali'),
             'appName' => config('app.name'),
             'canLogin' => Route::has('login'),
             'canRegister' => Route::has('register'),
@@ -213,7 +213,7 @@ class LandingController extends Controller
             'status' => 'nullable|in:berizin,tidak_berizin,kosong',
         ]);
 
-        $q = Provider::query()->whereNotNull('x')->whereNotNull('y');
+        $q = Titik::query()->whereNotNull('x')->whereNotNull('y');
         if (isset($v['west'], $v['east'], $v['south'], $v['north'])) {
             $q->whereBetween('x', [$v['west'], $v['east']])->whereBetween('y', [$v['south'], $v['north']]);
         }
@@ -236,11 +236,11 @@ class LandingController extends Controller
         }
 
         // 2 query total: providers + tiang (eager load)
-        $rows = $q->with('tiang:id,provider_id,n_provider,odp,status_izin')
+        $rows = $q->with('tiang:id,titik_id,n_provider,odp,status_izin')
             ->select('id', 'kecamatan', 'kelurahan', 'kota', 'provinsi', 'utilitas', 'sijali', 'sijali_link', 'x', 'y', 'foto', 'tgl_survey')
             ->orderBy('id')->limit($limit + 1)->get();
 
-        $points = $rows->take($limit)->map(fn(Provider $p) => [
+        $points = $rows->take($limit)->map(fn(Titik $p) => [
             'id' => $p->id,
             'name' => $p->n_provider_label,
             'location' => collect([$p->kelurahan, $p->kecamatan, $p->kota, $p->provinsi])->filter()->implode(', '),

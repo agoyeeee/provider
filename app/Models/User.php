@@ -68,6 +68,6 @@ class User extends Authenticatable
 
     public function providers()
     {
-        return $this->hasMany(Provider::class, 'id_user', 'id');
+        return $this->hasMany(Titik::class, 'id_user', 'id');
     }
 }

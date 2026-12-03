@@ -125,7 +125,7 @@ const points = computed(() => {
       return {
         ...p,
         uid: p.id,
-        provider_id: p.id,
+        titik_id: p.id,
         name: tiang.map((t) => t.n_provider).join(', '),
         tiang,
         cocok,
@@ -442,7 +442,7 @@ function popupHtml(p, t) {
         <div style="font-size:11px;margin-top:2px;">${esc(p.kelurahan) || '-'}, ${esc(p.kecamatan) || '-'}</div>
       </div>
       <div style="padding:8px 12px 12px;max-height:50vh;overflow-y:auto;">
-        ${row('Titik', `#${esc(p.provider_id)}${urutan}`)}
+        ${row('Titik', `#${esc(p.titik_id)}${urutan}`)}
         ${row('ODP', t.odp ? 'Ada' : 'Tidak Ada')}
         ${row('Izin', esc(getIzinText(t.status_izin)))}
         ${row('Kode Foto', esc(p.foto))}
