@@ -249,7 +249,7 @@ class LandingController extends Controller
             'surveyed_at' => $p->tgl_survey?->format('Y-m-d'),
             'coordinates' => ['lat' => (float) $p->y, 'lng' => (float) $p->x],
             'maps_url' => sprintf('https://www.google.com/maps?q=%s,%s', $p->y, $p->x),
-            'foto_url' => $p->foto_url,
+            'foto' => $p->foto,
         ])->values();
 
         return response()->json(['points' => $points, 'truncated' => $rows->count() > $limit]);

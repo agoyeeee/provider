@@ -1291,7 +1291,7 @@ const filteredPermitRequests = computed(() => {
                 Eksplorasi Sebaran Titik Secara Visual
               </h3>
               <p class="text-sm text-slate-300 leading-relaxed">
-                Buka peta interaktif untuk melihat koordinat GPS, jalur ruas jalan, foto lapangan, dan detail tiap ODP di Surakarta.
+                Buka peta interaktif untuk melihat koordinat GPS, jalur ruas jalan, kode foto, dan detail tiap ODP di Surakarta.
               </p>
             </div>
             <Link

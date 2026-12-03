@@ -62,6 +62,7 @@ const markerById = {}
 let fetchTimer = null
 let abortCtl = null
 let skipNextMove = false
+let popupOpen = false
 let allDataLoaded = false
 let loadedBounds = null
 let loadedIdsKey = ''
@@ -94,81 +95,38 @@ const kelurahanOptions = computed(() => [
 
 watch(() => draft.value.kecamatan, () => { draft.value.kelurahan = 'all' })
 
-// Pecah setiap titik Provider menjadi titik per Tiang + sebarkan titik yang koordinatnya sama
+// Satu titik = satu pin, berisi semua tiang/provider di titik itu.
+// shortcut: titik berbeda dengan koordinat persis sama akan bertumpuk; gabungkan jika data seperti itu muncul.
 const points = computed(() => {
-  const expanded = []
-  const providerFilter = applied.value.provider
-  const statusFilter = applied.value.status
+  const { provider, status } = applied.value
 
-  rawPoints.value.forEach((p) => {
-    const tiangList = Array.isArray(p.tiang) && p.tiang.length
-      ? p.tiang
-      : [{ id: null, n_provider: p.name || 'Provider', odp: false, status_izin: null }]
-
-    tiangList.forEach((t, idx) => {
-      if (providerFilter !== 'all' && t.n_provider !== providerFilter) {
-        return
-      }
-      const isAktif = t.status_izin === 'berizin'
-      if (statusFilter === 'aktif' && !isAktif) return
-      if (statusFilter === 'tidak_aktif' && isAktif) return
-
-      expanded.push({
-        uid: `${p.id}-${t.id ?? idx}`,
+  return rawPoints.value
+    .map((p) => {
+      const tiang = p.tiang?.length
+        ? p.tiang
+        : [{ id: null, n_provider: p.name || 'Provider', odp: false, status_izin: null }]
+      // warna dan status mengikuti provider yang difilter
+      const cocok = provider === 'all' ? tiang : tiang.filter((t) => t.n_provider === provider)
+      const statusIzin = titikIzin(cocok)
+      return {
+        ...p,
+        uid: p.id,
         provider_id: p.id,
-        tiang_id: t.id,
-        tiang_index: idx + 1,
-        tiang_total: tiangList.length,
-        name: t.n_provider || p.name || 'Provider',
-        odp_ada: Boolean(t.odp),
-        status_izin: t.status_izin || null,
-        is_aktif: isAktif,
-        all_tiang: tiangList,
-        location: p.location,
-        kecamatan: p.kecamatan,
-        kelurahan: p.kelurahan,
-        utilitas: p.utilitas,
-        sijali: p.sijali,
-        sijali_link: p.sijali_link,
-        surveyed_at: p.surveyed_at,
-        coordinates: p.coordinates,
-        displayCoordinates: { ...p.coordinates },
-        maps_url: p.maps_url,
-        foto_url: p.foto_url,
-      })
-    })
-  })
-
-  // Kelompokkan berdasarkan koordinat asli (6 desimal) agar tiang di koordinat sama bisa disebar melingkar
-  const groups = new Map()
-  expanded.forEach((item) => {
-    const lat = Number(item.coordinates?.lat)
-    const lng = Number(item.coordinates?.lng)
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
-    const key = `${lat.toFixed(6)},${lng.toFixed(6)}`
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(item)
-  })
-
-  groups.forEach((group) => {
-    if (group.length <= 1) return
-    const count = group.length
-    // Radius ~5m agar jelas terpisah di zoom jalan tanpa melenceng jauh
-    const baseRadius = count <= 4 ? 0.000045 : 0.00006
-    group.forEach((item, i) => {
-      const baseLat = Number(item.coordinates.lat)
-      const baseLng = Number(item.coordinates.lng)
-      const angle = (2 * Math.PI * i) / count - Math.PI / 2
-      const cosLat = Math.max(0.2, Math.cos((baseLat * Math.PI) / 180))
-      item.displayCoordinates = {
-        lat: baseLat + baseRadius * Math.sin(angle),
-        lng: baseLng + (baseRadius / cosLat) * Math.cos(angle),
+        name: tiang.map((t) => t.n_provider).join(', '),
+        tiang,
+        cocok,
+        status_izin: statusIzin,
+        is_aktif: statusIzin === 'berizin',
       }
     })
-  })
-
-  return expanded
+    .filter((p) => p.cocok.length && (status === 'all' || p.is_aktif === (status === 'aktif')))
 })
+
+// Berizin hanya jika semua tiang berizin; satu tidak berizin membuat titik tidak berizin
+function titikIzin(tiang) {
+  if (tiang.some((t) => t.status_izin === 'tidak_berizin')) return 'tidak_berizin'
+  return tiang.every((t) => t.status_izin === 'berizin') ? 'berizin' : null
+}
 
 // daftar hasil di panel: client-side paging dari titik tiang yang sudah dimuat
 const pageSize = 15
@@ -247,7 +205,8 @@ async function loadPoints(useBounds, { skipFit = false } = {}) {
       loadedBounds = null
     }
 
-    if (pointsChanged) {
+    // filter baru bisa mengubah warna pin walau daftar titiknya sama
+    if (pointsChanged || !useBounds) {
       mapPage.value = 1
       renderMarkers()
     }
@@ -259,7 +218,7 @@ async function loadPoints(useBounds, { skipFit = false } = {}) {
 
       if (inSolo.length) {
         skipNextMove = true // fitBounds memicu moveend; data sudah lengkap
-        const bounds = L.latLngBounds(inSolo.map((p) => [p.displayCoordinates.lat, p.displayCoordinates.lng]))
+        const bounds = L.latLngBounds(inSolo.map((p) => [p.coordinates.lat, p.coordinates.lng]))
         map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17, animate: false })
       }
     }
@@ -272,6 +231,12 @@ async function loadPoints(useBounds, { skipFit = false } = {}) {
 
 function onMoveEnd() {
   if (skipNextMove) { skipNextMove = false; return }
+  refreshView()
+}
+
+function refreshView() {
+  // Muat ulang menghapus semua marker, jadi popup yang sedang terbuka ikut tertutup
+  if (popupOpen) return
   // Jangan reset cluster/spiderfy jika semua titik di area ini sudah dimuat atau sedang spiderfy aktif
   if (cluster?._spiderfied) return
   if (allDataLoaded) return
@@ -329,10 +294,11 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  clearTimeout(fetchTimer)
   abortCtl?.abort()
   surakartaCtl?.destroy()
   map?.remove()
+  // setelah map.remove(): popup yang tertutup di sana bisa memasang timer lagi
+  clearTimeout(fetchTimer)
 })
 
 function initMap() {
@@ -443,6 +409,8 @@ function initMap() {
   })
 
   map.on('moveend', onMoveEnd)
+  map.on('popupopen', () => { popupOpen = true; clearTimeout(fetchTimer) })
+  map.on('popupclose', () => { popupOpen = false; refreshView() })
 }
 
 function switchBase(layerKey) {
@@ -453,57 +421,41 @@ function switchBase(layerKey) {
 }
 
 function popupHtml(p) {
-  const photo = p.foto_url
-    ? `<div style="position:relative;width:100%;margin-bottom:8px;">
-        <img src="${esc(p.foto_url)}" alt=""
-          style="width:100%;max-height:170px;object-fit:cover;border-radius:8px;display:block;"
-          onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
-        <div style="display:none;width:100%;height:110px;align-items:center;justify-content:center;background:#f1f5f9;color:#64748b;border-radius:8px;font-size:12px;">
-          Foto tidak tersedia
-        </div>
-      </div>`
-    : `<div style="width:100%;height:110px;display:flex;align-items:center;justify-content:center;background:#f1f5f9;color:#64748b;border-radius:8px;margin-bottom:8px;font-size:12px;">Foto tidak tersedia</div>`
+  const row = (label, html) =>
+    `<div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid #eef1ee;font-size:12px;">
+      <span style="flex:0 0 78px;color:#64748b;">${label}</span>
+      <span style="flex:1;color:#0f172a;font-weight:600;word-break:break-word;">${html || '-'}</span>
+    </div>`
 
-  const statusBadge = p.is_aktif
-    ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#dcfce7;color:#15803d;">● Aktif · Berizin</span>`
-    : `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#fee2e2;color:#b91c1c;">● Tidak Aktif · ${esc(getIzinText(p.status_izin))}</span>`
-
-  const tiangOrder = p.tiang_total > 1
-    ? `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#f1f5f9;color:#334155;">Tiang ${p.tiang_index} dari ${p.tiang_total}</span>`
-    : `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#f1f5f9;color:#334155;">Tiang Tunggal</span>`
-
-  const otherTiang = (p.all_tiang || [])
-    .filter((t, i) => (t.id ? t.id !== p.tiang_id : i + 1 !== p.tiang_index))
-    .map((t) => {
-      const dot = t.status_izin === 'berizin' ? '#16a34a' : '#dc2626'
-      return `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:6px;"><span style="width:6px;height:6px;border-radius:999px;background:${dot};display:inline-block;"></span>${esc(t.n_provider)} (${esc(getIzinText(t.status_izin))})</span>`
-    })
-    .join('<br/>')
+  const tiang = p.tiang
+    .map((t) => row(
+      esc(t.n_provider),
+      `ODP ${t.odp ? 'Ada' : 'Tidak Ada'} · <span style="color:${t.status_izin === 'berizin' ? '#15803d' : '#b91c1c'}">${esc(getIzinText(t.status_izin))}</span>`,
+    ))
+    .join('')
 
   const safe = (u) => (/^https?:\/\//i.test(u || '') ? esc(u) : null)
   const sijali = safe(p.sijali_link)
   const maps = safe(p.maps_url)
+  const link = (url, text, bg, color) =>
+    `<a href="${url}" target="_blank" rel="noopener" style="display:block;margin-top:8px;padding:8px;border-radius:6px;background:${bg};color:${color};font-weight:700;font-size:13px;text-align:center;text-decoration:none;">${text}</a>`
 
   return `
-    <div style="min-width:250px;font-family:inherit">
-      ${photo}
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
-        <strong style="font-size:15px;color:#0f172a">${esc(p.name)}</strong>
-        ${tiangOrder}
+    <div style="font-family:inherit">
+      <div style="background:${p.is_aktif ? '#15803d' : '#b91c1c'};color:#fff;padding:10px 28px 10px 12px;">
+        <div style="font-weight:700;font-size:14px;line-height:1.3;">${esc(p.name)}</div>
+        <div style="font-size:11px;margin-top:2px;">${esc(p.kelurahan) || '-'}, ${esc(p.kecamatan) || '-'}</div>
       </div>
-      <div style="margin-bottom:8px;">${statusBadge}</div>
-      <div style="font-size:12px;color:#334155;line-height:1.55;">
-        <div>Titik Lokasi: <b>#${esc(p.provider_id)}</b> · ${esc(p.location) || 'Lokasi tidak tersedia'}</div>
-        <div>Kecamatan: <b>${esc(p.kecamatan) || '-'}</b> · Kelurahan: <b>${esc(p.kelurahan) || '-'}</b></div>
-        <div>ODP: <b>${p.odp_ada ? 'Ada' : 'Tidak Ada'}</b> · Izin: <b>${esc(getIzinText(p.status_izin))}</b></div>
-        <div>Utilitas: <b>${esc(p.utilitas) || '-'}</b></div>
-        <div style="color:#d97706">Sijali (Jalan): <b>${esc(p.sijali) || '-'}</b></div>
-        <div style="color:#64748b">Tgl Survey: ${esc(p.surveyed_at) || '-'}</div>
-      </div>
-      ${otherTiang ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:11px;color:#475569;"><div style="font-weight:700;margin-bottom:2px;">Tiang lain di titik ini:</div>${otherTiang}</div>` : ''}
-      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-        ${sijali ? `<a href="${sijali}" target="_blank" rel="noopener" style="display:inline-block;padding:5px 10px;background:#d97706;color:#fff;border-radius:6px;font-size:11px;font-weight:600;text-decoration:none">Buka Sijali</a>` : ''}
-        ${maps ? `<a href="${maps}" target="_blank" rel="noopener" style="display:inline-block;padding:5px 10px;background:#2563eb;color:#fff;border-radius:6px;font-size:11px;font-weight:600;text-decoration:none">Google Maps</a>` : ''}
+      <div style="padding:8px 12px 12px;max-height:50vh;overflow-y:auto;">
+        ${row('Titik', `#${esc(p.provider_id)}`)}
+        ${row('Kode Foto', esc(p.foto))}
+        ${row('Utilitas', esc(p.utilitas))}
+        ${row('Sijali', esc(p.sijali))}
+        ${row('Tgl Survey', esc(p.surveyed_at))}
+        <div style="margin:8px 0 2px;font-size:10px;font-weight:700;letter-spacing:.5px;color:#475569;">${p.tiang.length} TIANG DI TITIK INI</div>
+        ${tiang}
+        ${sijali ? link(sijali, 'Buka Sijali', '#fef3c7', '#92400e') : ''}
+        ${maps ? link(maps, 'Lihat lokasi', '#cfe8ff', '#0b4f8a') : ''}
       </div>
     </div>`
 }
@@ -512,12 +464,12 @@ function renderMarkers() {
   if (!cluster) return
   cluster.clearLayers()
   Object.keys(markerById).forEach((k) => delete markerById[k])
+  const maxWidth = Math.min(340, window.innerWidth - 48)
   const markers = points.value.map((p) => {
-    const icon = p.is_aktif ? activePinIcon : inactivePinIcon
-    const m = L.marker([p.displayCoordinates.lat, p.displayCoordinates.lng], {
-      icon,
-      title: `${p.name} (Tiang ${p.tiang_index}/${p.tiang_total} - ${getIzinText(p.status_izin)})`,
-    }).bindPopup(() => popupHtml(p), { maxWidth: 300 })
+    const m = L.marker([p.coordinates.lat, p.coordinates.lng], {
+      icon: p.is_aktif ? activePinIcon : inactivePinIcon,
+      title: `${p.name} (${getIzinText(p.status_izin)})`,
+    }).bindPopup(() => popupHtml(p), { minWidth: Math.min(280, maxWidth), maxWidth, className: 'titik-popup' })
     markerById[p.uid] = m
     return m
   })
@@ -676,9 +628,6 @@ function handleSelectProvider(p) {
                         :class="point.is_aktif ? 'bg-green-600' : 'bg-red-600'"
                       ></span>
                       <p class="text-sm font-semibold">{{ point.name || 'Provider' }}</p>
-                      <span v-if="point.tiang_total > 1" class="text-[10px] font-medium text-slate-400">
-                        ({{ point.tiang_index }}/{{ point.tiang_total }})
-                      </span>
                     </div>
                     <p class="text-xs text-gray-500">{{ point.location || 'Lokasi tidak tersedia' }}</p>
                     <p class="text-xs text-amber-600">Sijali: {{ point.sijali || '-' }}</p>
@@ -691,7 +640,7 @@ function handleSelectProvider(p) {
                   </Badge>
                 </div>
                 <div class="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-gray-600">
-                  <span>ODP: <b>{{ point.odp_ada ? 'Ada' : 'Tidak Ada' }}</b></span>
+                  <span>Jumlah Tiang: <b>{{ point.tiang.length }}</b></span>
                   <span class="inline-flex items-center gap-1">
                     <Navigation class="h-3 w-3" /> {{ point.coordinates?.lat ?? '-' }}, {{ point.coordinates?.lng ?? '-' }}
                   </span>
@@ -706,7 +655,7 @@ function handleSelectProvider(p) {
             </div>
             <p v-if="truncated" class="text-xs text-amber-600">Titik dibatasi 3000 lokasi. Perbesar peta atau persempit filter.</p>
             <div class="flex items-center justify-between text-xs text-gray-600">
-              <span>{{ filteredProviders.length }} tiang - Hal {{ mapPage }} / {{ mapTotalPages }}</span>
+              <span>{{ filteredProviders.length }} titik - Hal {{ mapPage }} / {{ mapTotalPages }}</span>
               <div class="flex gap-2">
                 <Button size="sm" variant="outline" :disabled="mapPage <= 1"
                   @click="mapPage = Math.max(1, mapPage - 1)">Prev</Button>
@@ -754,5 +703,16 @@ function handleSelectProvider(p) {
 }
 #provider-map :global(.leaflet-marker-icon:hover) {
   filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.8));
+}
+
+:global(.titik-popup .leaflet-popup-content-wrapper) {
+  padding: 0;
+  overflow: hidden;
+}
+:global(.titik-popup .leaflet-popup-content) {
+  margin: 0;
+}
+:global(.titik-popup a.leaflet-popup-close-button) {
+  color: #fff;
 }
 </style>
