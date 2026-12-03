@@ -1,99 +1,190 @@
-# provider
+# SIPJALIN Surakarta
 
-A data provider / utility registry with a public map. Provider records are maintained by admins, surfaced on a public landing page and `/peta` map, and managed from an admin dashboard.
+Aplikasi pendataan titik dan tiang provider (utilitas telekomunikasi) di Kota Surakarta untuk Disperumkimtan. Publik dapat melihat statistik dan peta. Admin mengelola data, termasuk status izin setiap tiang.
 
-![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white) ![Laravel](https://img.shields.io/badge/Laravel-12-FF2D20?logo=laravel&logoColor=white)
+![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white) ![Laravel](https://img.shields.io/badge/Laravel-12-FF2D20?logo=laravel&logoColor=white) ![Vue](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)
 
-## Features
+## Fitur
 
-- Public landing page with aggregate stats (records, unique providers, district/village coverage) and featured providers
-- `/peta` full map view built from provider coordinates
-- Admin dashboard with totals, recent records, and per-kecamatan / per-kelurahan charts
-- Provider CRUD (provinsi/kota/kecamatan/kelurahan, kode referensi wilayah, utilitas, provider name, ODP, Sijali name + link, coordinates, photo, survey date, assigned user)
-- Excel import (XLSX) with header normalization and Indonesian coordinate parsing; export endpoint returns JSON
-- User management for super-admin (NIK, contact, name, email, password, role)
-- Role-based access: `super_admin`, `admin`, `pemilik_umkm`, `verifikator`
-- Admin / super-admin middleware guards
-- Breeze auth (login, register, password reset, email verification) and profile management
+**Publik**
 
-## Stack
+- Beranda: statistik, cakupan wilayah, data provider, dan status izin
+- Peta (`/peta`): pin per titik dengan pengelompokan, filter wilayah, provider, jalan, status izin, dan kata kunci
 
-Backend:
+**Admin**
 
-- PHP ^8.2, Laravel ^12.0
-- Inertia Laravel ^2.0, Breeze ^2.3, Sanctum ^4.0
-- darkaonline/l5-swagger ^9.0, phpoffice/phpspreadsheet ^5.3, tightenco/ziggy ^2.0
+- Dashboard ringkasan data
+- Tambah, ubah, hapus, dan hapus massal titik beserta tiangnya
+- Import Excel dengan pratinjau sebelum disimpan, dan export Excel
+- Unduh backup database (`.sql`)
+- Kelola pengguna (khusus `super_admin`)
 
-Frontend:
+Halaman admin hanya dapat dibuka oleh role `admin` dan `super_admin`.
 
-- Vue ^3.4.0, Vite ^7.1.5, `@inertiajs/vue3` ^2.0.0
-- `@tanstack/vue-table` ^8.21.3
-- `@unovis/vue` and `@unovis/ts` ^1.6.1 (charts)
-- reka-ui ^2.5.0, vee-validate ^4.15.1 with `@vee-validate/zod` ^4.15.1 and zod ^3.25.76
-- Tailwind CSS
+## Teknologi
 
-## Requirements
+- Backend: PHP 8.2+, Laravel 12, Inertia 2, MySQL, PhpSpreadsheet
+- Frontend: Vue 3, Vite 7, Tailwind CSS 3, Leaflet + markercluster, Unovis, TanStack Table, reka-ui
+- Deploy: Docker (nginx, PHP-FPM, supervisor), GitHub Actions, GHCR
 
-- PHP 8.2+ with gd, zip, intl, pdo_mysql
-- Composer, Node.js 20+, MySQL
+## Struktur data
 
-## Setup
+```mermaid
+erDiagram
+    users |o--o{ titik : "menginput"
+    titik ||--o{ tiang : "memiliki"
+    titik {
+        bigint id PK
+        string kecamatan
+        string kelurahan
+        string sijali
+        decimal x "longitude"
+        decimal y "latitude"
+        string foto "kode foto"
+        date tgl_survey
+        bigint id_user FK
+    }
+    tiang {
+        bigint id PK
+        bigint titik_id FK
+        string n_provider
+        boolean odp
+        string status_izin
+    }
+```
+
+Diagram hanya memuat kolom utama.
+
+- Satu titik dapat memiliki banyak tiang. Satu tiang dimiliki satu provider.
+- Dalam satu titik, nama provider tidak boleh berulang.
+- Status izin disimpan per tiang. Nilai kosong berarti datanya belum ada, bukan tidak berizin.
+- Menghapus titik ikut menghapus semua tiangnya.
+
+| `status_izin` | Tampilan | Warna di peta |
+| --- | --- | --- |
+| `berizin` | Berizin | Hijau |
+| `tidak_berizin` | Tidak Berizin | Merah |
+| kosong (`NULL`) | Belum Ada Data Izin | Abu-abu |
+
+Tabel `titik` sebelumnya bernama `providers`, dan `titik_id` sebelumnya `provider_id`. Route dan beberapa nama kelas masih memakai kata `provider`.
+
+## Menjalankan di lokal
+
+Kebutuhan: PHP 8.2+ (ekstensi `gd`, `zip`, `intl`, `pdo_mysql`), Composer, Node.js 20.19+, MySQL, dan `mysqldump` untuk fitur backup.
 
 ```bash
 composer install
 npm install
 cp .env.example .env
 php artisan key:generate
+```
+
+Buat database MySQL, isi `DB_DATABASE`, `DB_USERNAME`, dan `DB_PASSWORD` di `.env`, lalu:
+
+```bash
 php artisan migrate --seed
-```
-
-Configure the `DB_*` variables in `.env` for MySQL, then run:
-
-```bash
-npm run dev      # Vite dev server
 php artisan serve
+npm run dev        # di terminal lain
 ```
 
-## Common commands
+Seeder membuat akun contoh untuk pengembangan (lihat `database/seeders/UserSeeder.php`), tanpa akun `super_admin`. Jangan pakai akun contoh di produksi. Data titik contoh bersifat opsional:
 
-`makefile` targets:
+```bash
+php artisan db:seed --class=ProviderSeeder
+```
 
-| Target | Command |
+### Dengan Docker
+
+Siapkan `.env.local` (salin dari `.env.example`), lalu:
+
+```bash
+docker compose -f docker-compose.local.yml up -d --build
+docker compose -f docker-compose.local.yml exec app php artisan migrate --seed
+```
+
+Aplikasi tersedia di `http://localhost:8082`.
+
+### Perintah make
+
+| Perintah | Fungsi |
 | --- | --- |
-| `make dev` | `npm run dev` |
-| `make ser` | `php artisan serve` |
-| `make run` | `npm run build` |
-| `make cln` | `php artisan optimize:clear` |
-| `make db` | `php artisan migrate:fresh --seed` |
-| `make docs` | `php artisan l5-swagger:generate` |
+| `make dev` | Menjalankan Vite |
+| `make ser` | Menjalankan server Laravel |
+| `make run` | Build frontend |
+| `make cln` | Membersihkan cache Laravel |
+| `make db` | **Menghapus seluruh isi database**, lalu migrasi dan seed ulang |
+| `make docs` | Membuat dokumentasi Swagger |
 
-## Docker
+## Import Excel
 
-`Dockerfile` is a three-stage build (composer dependencies → Vite assets → `php:8.3-fpm-alpine` with nginx and supervisor). `docker-compose.yml` runs the app with host networking, serving on port 80 (`APP_URL` defaults to `http://localhost:8082`) and mounting `.env`.
+Unduh template dari halaman admin provider. Isi data di sheet `Data`. Aturan lengkap ada di sheet `Petunjuk`.
 
-```bash
-docker compose up -d --build
-```
+| Kolom | Aturan |
+| --- | --- |
+| `KECAMATAN`, `KELURAHAN` | Wajib |
+| `N_PROVIDER` | Wajib. Pisahkan dengan koma: `Link Net, Telkom` |
+| `ODP` | Wajib untuk setiap provider: `Link Net Ada, Telkom Tidak Ada` |
+| `X`, `Y` | Wajib. `X` = longitude, `Y` = latitude |
+| `STATUS_IZIN` | Opsional: `Link Net Berizin, Telkom Tidak Berizin` |
+| `TGL_SURVEY` | Opsional. Pakai `YYYY-MM-DD`. `12/10/2026` terbaca sebagai 10 Desember |
+| `JML_TIANG` | Opsional. Jika diisi, harus sama dengan jumlah provider |
 
-## Routes
+Titik dikenali dari `X` dan `Y` (6 desimal). Hasil pratinjau:
 
-| Method | Path | Description |
+| Status | Arti |
+| --- | --- |
+| `baru` | Titik baru, akan disimpan |
+| `timpa` | Titik sudah ada, hanya disimpan jika opsi timpa diaktifkan |
+| `duplikat` | Koordinat berulang di file, dilewati |
+| `error` | Data tidak valid, dilewati |
+
+Baris `duplikat` dan `error` dapat diunduh untuk diperbaiki. Saat menimpa, sel opsional yang kosong umumnya tidak menghapus nilai lama. Pengecualiannya `PROVINSI` dan `KOTA`, yang diisi `Jawa Tengah` dan `Surakarta`. Tiang yang tidak disebut di file tidak dihapus.
+
+Ukuran file maksimal 20 MB. Unduh backup sebelum import besar.
+
+## Route utama
+
+| Method | Path | Fungsi |
 | --- | --- | --- |
-| GET | `/` | Public landing page |
-| GET | `/peta` | Public map |
-| GET | `/admin/dashboard` | Admin dashboard |
-| resource | `/admin/provider` | Provider CRUD |
-| GET | `/admin/provider/export` | Export provider data |
-| POST | `/admin/provider/import` | Import providers from XLSX |
-| resource | `/admin/users` | User management (super-admin only) |
-| GET/PATCH/DELETE | `/profile` | Profile |
+| GET | `/` | Beranda |
+| GET | `/peta` | Peta |
+| GET | `/peta/titik` | Data titik peta (JSON, maksimal 3.000 titik per permintaan) |
+| GET | `/admin/dashboard` | Dashboard |
+| GET, POST, PUT/PATCH, DELETE | `/admin/provider` | Kelola titik dan tiang |
+| GET | `/admin/provider/export` | Export Excel |
+| GET | `/admin/provider/import/template` | Unduh template |
+| POST | `/admin/provider/import/preview` | Periksa file import |
+| POST | `/admin/provider/import/commit` | Simpan hasil import |
+| GET | `/admin/provider/import/errors/{token}` | Unduh baris bermasalah |
+| GET | `/admin/backup/database` | Unduh backup |
+| GET, POST, PUT/PATCH, DELETE | `/admin/users` | Kelola pengguna (`super_admin`) |
+| GET, PATCH, DELETE | `/profile` | Profil |
 
-## Notes
+Daftar lengkap: `php artisan route:list`.
 
-`docs/` contains Indonesian change notes covering schema updates and map/link behaviour, plus integration notes for the Sakti Karanganyar OAuth flow and an SSO error-handling middleware. No SSO routes are wired up, so SSO is not a shipped feature.
-
-## Testing
+## Pengujian
 
 ```bash
-composer test   # php artisan test
+composer test
 ```
+
+Pengujian memakai SQLite di memori, sehingga memerlukan ekstensi `pdo_sqlite`. Beberapa test bawaan registrasi dan reset password saat ini gagal. Registrasi publik memang tidak memiliki route, dan tabel `password_reset_tokens` belum dibuat.
+
+## Deploy
+
+Push ke `main` menjalankan `.github/workflows/deploy.yml`:
+
+1. Build image dan push ke GHCR.
+2. Masuk ke server lewat SSH dan pull image terbaru.
+3. Jalankan `php artisan migrate --force`. Jika gagal, deploy berhenti dan container lama tetap berjalan.
+4. Ganti container dengan image baru.
+
+Workflow tidak menjalankan test. Seeder tidak dijalankan saat deploy.
+
+Secret GitHub Actions yang diperlukan: `VPS_HOST`, `VPS_USERNAME`, `VPS_SSH_KEY`, `VPS_PORT`, `GHCR_USERNAME`, `GHCR_TOKEN`.
+
+Di server, `docker-compose.yml` dan `.env` produksi berada di `/var/www/provider`. Isi `APP_KEY`, kredensial database, `APP_ENV=production`, dan `APP_DEBUG=false`. Container memakai host network pada port 80.
+
+## Dokumentasi lain
+
+Folder `docs/` memuat catatan perubahan lama dan contoh file import. Sebagian catatan masih memakai nama tabel lama. Catatan SSO hanya referensi karena route SSO belum ada.
