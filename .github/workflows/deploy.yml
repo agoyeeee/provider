@@ -79,5 +79,7 @@ jobs:
             
             # Pull latest image and deploy
             docker compose pull
+            # Migrate before swapping containers; on failure the old container keeps running
+            docker compose run --rm --entrypoint php app artisan migrate --force || exit 1
             docker compose up -d --force-recreate
             docker system prune -f

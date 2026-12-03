@@ -21,8 +21,7 @@ if [ -z "$APP_KEY" ]; then
     php artisan key:generate --force
 fi
 
-# Migrasi & seeder sengaja tidak dijalankan otomatis agar data production tidak berubah saat deploy.
-# Jika ada migrasi baru, jalankan manual: php artisan migrate --force
+# Seeder sengaja tidak dijalankan. Migrasi dijalankan sekali oleh .github/workflows/deploy.yml.
 
 # Clear and cache config
 echo "Optimizing application..."
