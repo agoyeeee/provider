@@ -46,7 +46,7 @@ class LandingController extends Controller
 
         $stats = [
             'totalRecords' => Titik::count(),
-            'uniqueProviders' => Tiang::pluck('n_provider')
+            'uniqueProviders' => Tiang::distinct()->pluck('n_provider')
                 ->map(fn($name) => $this->normalizeProviderName($name))
                 ->filter(fn($name) => $name !== '')
                 ->unique()
@@ -67,92 +67,16 @@ class LandingController extends Controller
             'latestSurvey' => optional($latestSurvey?->tgl_survey)->format('Y-m-d'),
         ];
 
-        $featuredProviders = Titik::with('tiang')
-            ->latest('tgl_survey')
-            ->limit(6)
-            ->get()
-            ->map(function (Titik $provider) {
-                return [
-                    'id' => $provider->id,
-                    'name' => $provider->n_provider_label,
-                    'utilitas' => $provider->utilitas,
-                    'kota' => $provider->kota,
-                    'provinsi' => $provider->provinsi,
-                    'kecamatan' => $provider->kecamatan,
-                    'kelurahan' => $provider->kelurahan,
-                    'odp' => $provider->odp_label,
-                    'sijali' => $provider->sijali,
-                    'surveyed_at' => $provider->tgl_survey?->format('Y-m-d'),
-                    'coordinate' => [
-                        'x' => $provider->x,
-                        'y' => $provider->y,
-                    ],
-                    'foto_url' => $provider->foto_url,
-                ];
-            });
-
-        $coverage = Titik::query()
-            ->select('kecamatan', DB::raw('COUNT(*) as total'))
-            ->whereNotNull('kecamatan')
-            ->groupBy('kecamatan')
-            ->orderByDesc('total')
-            ->limit(5)
-            ->get()
-            ->map(fn($row) => [
-                'kecamatan' => $row->kecamatan,
-                'total' => $row->total,
-            ]);
-
-        $timeline = Titik::query()
-            ->select(DB::raw('DATE(tgl_survey) as date'), DB::raw('COUNT(*) as total'))
-            ->whereNotNull('tgl_survey')
-            ->groupBy(DB::raw('DATE(tgl_survey)'))
-            ->orderByDesc(DB::raw('DATE(tgl_survey)'))
-            ->limit(6)
-            ->get()
-            ->map(fn($row) => [
-                'date' => $row->date,
-                'total' => $row->total,
-            ]);
-
-        $mapProviders = Titik::with('tiang')
-            ->orderByDesc('tgl_survey')
-            ->get()
-            ->map(function (Titik $provider) {
-                return [
-                    'id' => $provider->id,
-                    'name' => $provider->n_provider_label,
-                    'location' => trim(
-                        collect([$provider->kelurahan, $provider->kecamatan, $provider->kota, $provider->provinsi])
-                            ->filter()
-                            ->implode(', ')
-                    ),
-                    'kecamatan' => $provider->kecamatan,
-                    'kelurahan' => $provider->kelurahan,
-                    'odp' => $provider->odp_label,
-                    'tiang' => $provider->tiangList(),
-                    'jml_tiang' => $provider->tiang->count(),
-                    'sijali' => $provider->sijali,
-                    'utilitas' => $provider->utilitas,
-                    'surveyed_at' => $provider->tgl_survey?->format('Y-m-d'),
-                    'coordinates' => [
-                        'lat' => $provider->y,
-                        'lng' => $provider->x,
-                    ],
-                    'maps_url' => $provider->x && $provider->y
-                        ? sprintf('https://www.google.com/maps?q=%s,%s', $provider->y, $provider->x)
-                        : null,
-                    'foto_url' => $provider->foto_url,
-                ];
-            });
+        $areas = Titik::query()
+            ->select('kecamatan', 'kelurahan', DB::raw('COUNT(*) as total'))
+            ->groupBy('kecamatan', 'kelurahan')
+            ->get();
 
         return Inertia::render('Landing/Home', [
             'stats' => $stats,
             'permits' => $this->permitData([]),
-            'featuredProviders' => $featuredProviders,
-            'coverage' => $coverage,
-            'timeline' => $timeline,
-            'mapProviders' => $mapProviders,
+            'areas' => $areas,
+            'providerGroups' => $this->providerGroupData([]),
             'canLogin' => Route::has('login'),
             'canRegister' => Route::has('register'),
             'appName' => config('app.name'),
@@ -169,22 +93,82 @@ class LandingController extends Controller
         ])));
     }
 
-    /** 3 query: hitung per status, 12 baris tiang, titiknya. Total halaman diambil dari hitungan status. */
-    private function permitData(array $v): array
+    /** Ringkasan per provider, untuk bagian Data Provider di beranda. */
+    public function providerGroups(Request $request)
     {
-        $perPage = 12;
-        $q = Tiang::query();
+        return response()->json($this->providerGroupData($request->validate([
+            'kecamatan' => 'nullable|string', 'kelurahan' => 'nullable|string', 'q' => 'nullable|string|max:100',
+        ])));
+    }
+
+    private function filterTiang($q, array $v): void
+    {
         if (!empty($v['kecamatan']) || !empty($v['kelurahan'])) {
-            $q->whereIn('titik_id', Titik::query()->select('id')
+            $q->whereIn('tiang.titik_id', Titik::query()->select('id')
                 ->when($v['kecamatan'] ?? null, fn($t, $kec) => $t->where('kecamatan', $kec))
                 ->when($v['kelurahan'] ?? null, fn($t, $kel) => $t->where('kelurahan', $kel)));
         }
         if (!empty($v['q'])) {
             $like = '%' . addcslashes($v['q'], '%_\\') . '%';
-            $q->where(fn($w) => $w->where('n_provider', 'like', $like)
-                ->orWhereIn('titik_id', Titik::query()->select('id')->where(fn($t) => $t->where('sijali', 'like', $like)
+            $q->where(fn($w) => $w->where('tiang.n_provider', 'like', $like)
+                ->orWhereIn('tiang.titik_id', Titik::query()->select('id')->where(fn($t) => $t->where('sijali', 'like', $like)
                     ->orWhere('kecamatan', 'like', $like)->orWhere('kelurahan', 'like', $like))));
         }
+    }
+
+    /** 3 query: agregat per provider, titik contoh, provider di jalan contoh. Contoh diutamakan yang punya nama jalan. */
+    private function providerGroupData(array $v)
+    {
+        $base = Tiang::query()->join('titik', 'titik.id', '=', 'tiang.titik_id');
+        $this->filterTiang($base, $v);
+
+        $rows = (clone $base)->groupBy('tiang.n_provider')->toBase()->get([
+            'tiang.n_provider',
+            DB::raw('COUNT(*) as total'),
+            DB::raw('MAX(CASE WHEN titik.sijali IS NOT NULL AND titik.x IS NOT NULL AND titik.y IS NOT NULL THEN titik.id END) as best_id'),
+            DB::raw('MAX(CASE WHEN titik.sijali IS NOT NULL THEN titik.id END) as street_id'),
+            DB::raw('MAX(titik.id) as any_id'),
+        ]);
+
+        // Variasi ejaan ("Link Net" / "LinkNet") dihitung sebagai satu provider
+        $groups = $rows->groupBy(fn($r) => $this->normalizeProviderName($r->n_provider))->forget('')
+            ->map(fn($g, $key) => [
+                'key' => (string) $key,
+                'label' => trim(explode('/', trim($g[0]->n_provider))[0]) ?: trim($g[0]->n_provider),
+                'total' => (int) $g->sum('total'),
+                'sample_id' => $g->max('best_id') ?? $g->max('street_id') ?? $g->max('any_id'),
+            ]);
+
+        $samples = Titik::findMany($groups->pluck('sample_id'), ['id', 'kecamatan', 'kelurahan', 'sijali', 'x', 'y'])->keyBy('id');
+        $streetKey = fn($name) => strtolower(trim((string) $name));
+        $streetTotals = (clone $base)->whereIn('titik.sijali', $samples->pluck('sijali')->filter()->unique()->values())
+            ->distinct()->toBase()->get(['titik.sijali', 'tiang.n_provider'])
+            ->groupBy(fn($r) => $streetKey($r->sijali))
+            ->map(fn($g) => $g->map(fn($r) => $this->normalizeProviderName($r->n_provider))->filter()->unique()->count());
+
+        return $groups->map(function ($g) use ($samples, $streetTotals, $streetKey) {
+            $t = $samples[$g['sample_id']] ?? null;
+            return [
+                'key' => $g['key'],
+                'label' => $g['label'],
+                'total' => $g['total'],
+                'sample' => [
+                    'sijali' => $t?->sijali,
+                    'street_total' => $streetTotals[$streetKey($t?->sijali)] ?? 0,
+                    'kecamatan' => $t?->kecamatan,
+                    'kelurahan' => $t?->kelurahan,
+                    'maps_url' => $t?->x && $t?->y ? sprintf('https://www.google.com/maps?q=%s,%s', $t->y, $t->x) : null,
+                ],
+            ];
+        })->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
+    }
+
+    /** 3 query: hitung per status, 12 baris tiang, titiknya. Total halaman diambil dari hitungan status. */
+    private function permitData(array $v): array
+    {
+        $perPage = 12;
+        $q = Tiang::query();
+        $this->filterTiang($q, $v);
 
         $byStatus = (clone $q)->select('status_izin', DB::raw('COUNT(*) as total'))
             ->groupBy('status_izin')->pluck('total', 'status_izin');

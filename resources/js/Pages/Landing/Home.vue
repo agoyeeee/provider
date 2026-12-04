@@ -27,19 +27,11 @@ const props = defineProps({
     type: Object,
     default: () => ({}),
   },
-  featuredProviders: {
+  areas: {
     type: Array,
     default: () => [],
   },
-  coverage: {
-    type: Array,
-    default: () => [],
-  },
-  timeline: {
-    type: Array,
-    default: () => [],
-  },
-  mapProviders: {
+  providerGroups: {
     type: Array,
     default: () => [],
   },
@@ -256,202 +248,78 @@ const selectedKelurahan = ref('')
 const searchQuery = ref('')
 
 const normalizeArea = (value) => String(value ?? '').trim().toLowerCase()
-const normalizeProviderKey = (value) =>
-  String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-const normalizeProviderName = (value) => {
-  const raw = String(value ?? '').trim()
-  if (!raw) return ''
-  if (raw.includes('/')) {
-    const parts = raw
-      .split('/')
-      .map((part) => part.trim())
-      .filter(Boolean)
-    const normalizedParts = parts.map(normalizeProviderKey).filter(Boolean)
-    const uniqueParts = new Set(normalizedParts)
-    if (uniqueParts.size === 1) {
-      return normalizedParts[0] || ''
-    }
-  }
-  return normalizeProviderKey(raw)
-}
-const getProviderLabel = (value) => {
-  const raw = String(value ?? '').trim()
-  if (!raw) return ''
-  if (raw.includes('/')) {
-    const parts = raw
-      .split('/')
-      .map((part) => part.trim())
-      .filter(Boolean)
-    return parts[0] || raw
-  }
-  return raw
-}
-const splitProviderNames = (value) =>
-  String(value ?? '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean)
+const areaOptions = (areas, key) =>
+  buildAreaDistribution(areas, key)
+    .map(({ name }) => ({ value: name, label: name }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'id', { sensitivity: 'base' }))
+const kelurahanOptionsFor = (kecamatan) =>
+  kecamatan
+    ? areaOptions(
+        props.areas.filter((area) => normalizeArea(area.kecamatan) === normalizeArea(kecamatan)),
+        'kelurahan',
+      )
+    : []
 
-const kecamatanOptions = computed(() => {
-  const options = new Map()
-  props.mapProviders.forEach((provider) => {
-    const label = String(provider.kecamatan ?? '').trim()
-    if (!label) return
-    const key = normalizeArea(label)
-    const current = options.get(key)
-    if (current) {
-      current.total += 1
-    } else {
-      options.set(key, { value: label, label, total: 1 })
-    }
-  })
-  return Array.from(options.values()).sort((a, b) =>
-    a.label.localeCompare(b.label, 'id', { sensitivity: 'base' }),
-  )
-})
+const kecamatanOptions = computed(() => areaOptions(props.areas, 'kecamatan'))
+const kelurahanOptions = computed(() => kelurahanOptionsFor(selectedKecamatan.value))
 
-const kelurahanOptions = computed(() => {
-  const kecamatanKey = normalizeArea(selectedKecamatan.value)
-  if (!kecamatanKey) return []
-  const options = new Map()
-  props.mapProviders
-    .filter((provider) => normalizeArea(provider.kecamatan) === kecamatanKey)
-    .forEach((provider) => {
-      const label = String(provider.kelurahan ?? '').trim()
-      if (!label) return
-      const key = normalizeArea(label)
-      const current = options.get(key)
-      if (current) {
-        current.total += 1
-      } else {
-        options.set(key, { value: label, label, total: 1 })
-      }
-    })
-  return Array.from(options.values()).sort((a, b) =>
-    a.label.localeCompare(b.label, 'id', { sensitivity: 'base' }),
-  )
-})
+// Data dari server; permintaan lama dibatalkan saat ada yang baru
+const useServerData = (routeName, initial) => {
+  const data = ref(initial)
+  const loading = ref(false)
+  const error = ref(false)
+  let abort = null
+  let timer = null
 
-const filteredMapProviders = computed(() => {
-  const kecamatan = normalizeArea(selectedKecamatan.value)
-  const kelurahan = normalizeArea(selectedKelurahan.value)
-  const query = normalizeArea(searchQuery.value)
-
-  return props.mapProviders.filter((provider) => {
-    if (kecamatan && normalizeArea(provider.kecamatan) !== kecamatan) return false
-    if (kelurahan && normalizeArea(provider.kelurahan) !== kelurahan) return false
-    if (query) {
-      const haystack = [
-        provider.name,
-        provider.sijali,
-        provider.kecamatan,
-        provider.kelurahan,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      if (!haystack.includes(query)) return false
-    }
-    return true
-  })
-})
-
-const filteredProviderGroups = computed(() => {
-  const groups = new Map()
-
-  filteredMapProviders.value.forEach((provider) => {
-    splitProviderNames(provider.name).forEach((name) => {
-      const key = normalizeProviderName(name)
-      if (!key) return
-      const existing = groups.get(key)
-      if (existing) {
-        existing.total += 1
-        const sampleHasSijali = Boolean(existing.sample?.sijali)
-        const candidateHasSijali = Boolean(provider.sijali)
-        if (!sampleHasSijali && candidateHasSijali) {
-          existing.sample = provider
-          return
-        }
-        if (
-          !existing.sample?.maps_url &&
-          provider.maps_url &&
-          (!sampleHasSijali || candidateHasSijali)
-        ) {
-          existing.sample = provider
-        }
-        return
-      }
-      groups.set(key, {
-        key,
-        label: getProviderLabel(name),
-        total: 1,
-        sample: provider,
+  const load = async (query) => {
+    clearTimeout(timer)
+    abort?.abort()
+    const controller = (abort = new AbortController())
+    loading.value = true
+    error.value = false
+    const params = new URLSearchParams()
+    Object.entries(query).forEach(([key, value]) => value && params.set(key, value))
+    try {
+      const res = await fetch(`${route(routeName)}?${params}`, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
       })
-    })
-  })
-
-  return Array.from(groups.values()).sort((a, b) =>
-    a.label.localeCompare(b.label, 'id', { sensitivity: 'base' }),
-  )
-})
-
-const streetProviderCounts = computed(() => {
-  const counts = new Map()
-
-  filteredMapProviders.value.forEach((provider) => {
-    const streetLabel = String(provider.sijali ?? '').trim()
-    if (!streetLabel) return
-    const key = normalizeArea(streetLabel)
-    let entry = counts.get(key)
-    if (!entry) {
-      entry = { label: streetLabel, providerKeys: new Set() }
-      counts.set(key, entry)
+      if (!res.ok) throw new Error(res.status)
+      data.value = await res.json()
+    } catch (e) {
+      if (e.name === 'AbortError') return
+      error.value = true
     }
-    splitProviderNames(provider.name).forEach((name) => {
-      const providerKey = normalizeProviderName(name)
-      if (!providerKey) return
-      entry.providerKeys.add(providerKey)
-    })
+    loading.value = false
+  }
+  const schedule = (getQuery) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => load(getQuery()), 300)
+  }
+  onUnmounted(() => {
+    clearTimeout(timer)
+    abort?.abort()
   })
+  return { data, loading, error, load, schedule }
+}
 
-  const result = new Map()
-  counts.forEach((entry, key) => {
-    result.set(key, { label: entry.label, total: entry.providerKeys.size })
-  })
-  return result
+const {
+  data: groupData,
+  loading: groupLoading,
+  error: groupError,
+  load: loadGroups,
+  schedule: scheduleGroups,
+} = useServerData('landing.providers', props.providerGroups)
+const groupQuery = () => ({
+  q: searchQuery.value.trim(),
+  kecamatan: selectedKecamatan.value,
+  kelurahan: selectedKelurahan.value,
 })
 
-const getStreetProviderCount = (streetName) => {
-  if (!streetName) return 0
-  const key = normalizeArea(streetName)
-  return streetProviderCounts.value.get(key)?.total ?? 0
-}
-
-const collectUniqueProviders = (providers) => {
-  const names = new Map()
-  providers.forEach((provider) => {
-    splitProviderNames(provider.name).forEach((name) => {
-      const key = normalizeProviderName(name)
-      if (!key) return
-      if (!names.has(key)) names.set(key, name)
-    })
-  })
-  return Array.from(names.values()).sort((a, b) =>
-    a.localeCompare(b, 'id', { sensitivity: 'base' }),
-  )
-}
-
-const allProviderNames = computed(() => collectUniqueProviders(props.mapProviders))
-
-const mapTotalPages = computed(() =>
-  Math.max(1, Math.ceil((filteredProviderGroups.value.length || 0) / mapPageSize)),
-)
+const mapTotalPages = computed(() => Math.max(1, Math.ceil(groupData.value.length / mapPageSize)))
 const mapPaginatedProviders = computed(() => {
   const start = (mapPage.value - 1) * mapPageSize
-  return filteredProviderGroups.value.slice(start, start + mapPageSize)
+  return groupData.value.slice(start, start + mapPageSize)
 })
 
 const hasActiveFilter = computed(
@@ -462,17 +330,13 @@ const resetFilters = () => {
   selectedKecamatan.value = ''
   selectedKelurahan.value = ''
   searchQuery.value = ''
-  mapPage.value = 1
 }
 
-watch([() => props.mapProviders.length, () => filteredMapProviders.value.length], () => {
-  mapPage.value = 1
-})
 watch(selectedKecamatan, () => {
   selectedKelurahan.value = ''
-  mapPage.value = 1
 })
-watch([selectedKelurahan, searchQuery], () => {
+watch([selectedKecamatan, selectedKelurahan, searchQuery], () => scheduleGroups(groupQuery))
+watch(groupData, () => {
   mapPage.value = 1
 })
 
@@ -483,17 +347,17 @@ const formatDate = (value) =>
 // ------------------------------------------------------------
 // 3D Distribution Data & Area Drill-down
 // ------------------------------------------------------------
-const buildAreaDistribution = (providers, key) => {
+function buildAreaDistribution(areas, key) {
   const counts = new Map()
-  providers.forEach((provider) => {
-    const label = String(provider?.[key] ?? '').trim()
+  areas.forEach((area) => {
+    const label = String(area?.[key] ?? '').trim()
     if (!label) return
     const normalized = normalizeArea(label)
     const existing = counts.get(normalized)
     if (existing) {
-      existing.total += 1
+      existing.total += Number(area.total)
     } else {
-      counts.set(normalized, { name: label, total: 1 })
+      counts.set(normalized, { name: label, total: Number(area.total) })
     }
   })
   return Array.from(counts.values()).sort(
@@ -501,8 +365,8 @@ const buildAreaDistribution = (providers, key) => {
   )
 }
 
-const kecamatanDistribution = computed(() => buildAreaDistribution(props.mapProviders, 'kecamatan'))
-const kelurahanDistribution = computed(() => buildAreaDistribution(props.mapProviders, 'kelurahan'))
+const kecamatanDistribution = computed(() => buildAreaDistribution(props.areas, 'kecamatan'))
+const kelurahanDistribution = computed(() => buildAreaDistribution(props.areas, 'kelurahan'))
 
 const handleSelectArea = async ({ type, name }) => {
   searchQuery.value = ''
@@ -514,7 +378,7 @@ const handleSelectArea = async ({ type, name }) => {
     await nextTick()
     selectedKelurahan.value = ''
   } else if (type === 'kelurahan') {
-    const sample = props.mapProviders.find(
+    const sample = props.areas.find(
       (p) => normalizeArea(p.kelurahan) === normalizeArea(name) && p.kecamatan,
     )
     if (sample?.kecamatan) {
@@ -545,58 +409,22 @@ const permitTabs = [
 ]
 const permitStatusLabel = { berizin: 'Berizin', tidak_berizin: 'Tidak Berizin' }
 
-const permitData = ref(props.permits)
 const permitFilter = ref({ q: '', kecamatan: '', kelurahan: '', status: '' })
-const permitLoading = ref(false)
-const permitError = ref(false)
-let permitAbort = null
-let permitTimer = null
-
-const permitKelurahanOptions = computed(() => {
-  const kecamatan = normalizeArea(permitFilter.value.kecamatan)
-  if (!kecamatan) return []
-  const inKecamatan = props.mapProviders.filter((p) => normalizeArea(p.kecamatan) === kecamatan)
-  return buildAreaDistribution(inKecamatan, 'kelurahan').sort((a, b) => a.name.localeCompare(b.name, 'id'))
-})
-
-const loadPermits = async (page = 1) => {
-  clearTimeout(permitTimer)
-  permitAbort?.abort()
-  const controller = (permitAbort = new AbortController())
-  permitLoading.value = true
-  permitError.value = false
-  const params = new URLSearchParams({ page })
-  Object.entries(permitFilter.value).forEach(([key, value]) => value && params.set(key, value))
-  try {
-    const res = await fetch(`${route('landing.permits')}?${params}`, {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    })
-    if (!res.ok) throw new Error(res.status)
-    permitData.value = await res.json()
-  } catch (error) {
-    if (error.name === 'AbortError') return
-    permitError.value = true
-  }
-  permitLoading.value = false
-}
+const {
+  data: permitData,
+  loading: permitLoading,
+  error: permitError,
+  load: fetchPermits,
+  schedule: schedulePermits,
+} = useServerData('landing.permits', props.permits)
+const loadPermits = (page) => fetchPermits({ ...permitFilter.value, page })
+const permitKelurahanOptions = computed(() => kelurahanOptionsFor(permitFilter.value.kecamatan))
 
 watch(
   () => permitFilter.value.kecamatan,
   () => (permitFilter.value.kelurahan = ''),
 )
-watch(
-  permitFilter,
-  () => {
-    clearTimeout(permitTimer)
-    permitTimer = setTimeout(() => loadPermits(1), 300)
-  },
-  { deep: true },
-)
-onUnmounted(() => {
-  clearTimeout(permitTimer)
-  permitAbort?.abort()
-})
+watch(permitFilter, () => schedulePermits(() => permitFilter.value), { deep: true })
 </script>
 
 <template>
@@ -886,7 +714,7 @@ onUnmounted(() => {
     <section
       id="statistik"
       ref="statsSectionRef"
-      class="relative border-y border-slate-200/70 bg-white/70 py-20 backdrop-blur-sm dark:border-slate-800/70 dark:bg-slate-950/50"
+      class="relative border-y border-slate-200/70 bg-white/70 py-20 dark:border-slate-800/70 dark:bg-slate-950/50"
     >
       <div class="mx-auto max-w-7xl px-6 lg:px-8">
         <!-- Section Header -->
@@ -1078,14 +906,18 @@ onUnmounted(() => {
                 v-else
                 class="hidden md:flex h-10 items-center justify-center rounded-xl bg-slate-100/80 px-3 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
               >
-                {{ filteredProviderGroups.length }}
+                {{ groupData.length }}
               </div>
             </div>
           </div>
         </div>
 
         <!-- Provider Grid -->
-        <div v-if="filteredProviderGroups.length">
+        <p v-if="groupError" role="alert" class="mb-4 text-sm text-red-600">
+          Gagal memuat data.
+          <button type="button" class="font-semibold underline" @click="loadGroups(groupQuery())">Coba lagi</button>
+        </p>
+        <div v-if="groupData.length" :aria-busy="groupLoading" class="transition-opacity" :class="{ 'opacity-50': groupLoading }">
           <TransitionGroup
             name="card-grid"
             tag="div"
@@ -1124,7 +956,7 @@ onUnmounted(() => {
                   <p class="flex items-center gap-1.5">
                     <MapPin class="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     <span v-if="point.sample?.sijali" class="line-clamp-1">
-                      {{ point.sample.sijali }} ({{ formatNumber(getStreetProviderCount(point.sample.sijali)) }} provider)
+                      {{ point.sample.sijali }} ({{ formatNumber(point.sample.street_total) }} provider)
                     </span>
                     <span v-else class="italic text-slate-400">Nama jalan belum tersedia</span>
                   </p>
@@ -1155,17 +987,17 @@ onUnmounted(() => {
             <div>
               Menampilkan
               <strong class="text-slate-900 dark:text-slate-100">
-                {{ filteredProviderGroups.length ? (mapPage - 1) * mapPageSize + 1 : 0 }}
+                {{ groupData.length ? (mapPage - 1) * mapPageSize + 1 : 0 }}
               </strong>
               –
               <strong class="text-slate-900 dark:text-slate-100">
-                {{ Math.min(mapPage * mapPageSize, filteredProviderGroups.length) }}
+                {{ Math.min(mapPage * mapPageSize, groupData.length) }}
               </strong>
               dari
               <strong class="text-slate-900 dark:text-slate-100">
-                {{ filteredProviderGroups.length }}
+                {{ groupData.length }}
               </strong>
-              provider (total {{ allProviderNames.length }})
+              provider (total {{ stats?.uniqueProviders ?? 0 }})
             </div>
             <div class="flex items-center gap-2">
               <Button
@@ -1222,7 +1054,7 @@ onUnmounted(() => {
     <!-- ===================================================== -->
     <section
       id="perizinan"
-      class="border-t border-slate-200/70 bg-gradient-to-b from-white/70 via-white/70 to-transparent pt-20 pb-10 backdrop-blur-sm dark:border-slate-800/70 dark:from-slate-950/50 dark:via-slate-950/50 dark:to-transparent"
+      class="border-t border-slate-200/70 bg-gradient-to-b from-white/70 via-white/70 to-transparent pt-20 pb-10 dark:border-slate-800/70 dark:from-slate-950/50 dark:via-slate-950/50 dark:to-transparent"
     >
       <div class="mx-auto max-w-7xl px-6 lg:px-8">
         <div
@@ -1290,8 +1122,8 @@ onUnmounted(() => {
             Kelurahan
             <select v-model="permitFilter.kelurahan" :disabled="!permitFilter.kecamatan" class="mt-1.5 px-3.5 font-normal w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100">
               <option value="">Semua kelurahan</option>
-              <option v-for="kelurahan in permitKelurahanOptions" :key="kelurahan.name" :value="kelurahan.name">
-                {{ kelurahan.name }}
+              <option v-for="kelurahan in permitKelurahanOptions" :key="kelurahan.value" :value="kelurahan.value">
+                {{ kelurahan.label }}
               </option>
             </select>
           </label>

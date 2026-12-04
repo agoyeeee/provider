@@ -13,6 +13,7 @@ Route::get('/', [LandingController::class, 'index'])->name('landing');
 Route::get('/peta', [LandingController::class, 'map'])->name('landing.map');
 Route::get('/peta/titik', [LandingController::class, 'mapPoints'])->name('landing.map.points');
 Route::get('/perizinan', [LandingController::class, 'permits'])->name('landing.permits');
+Route::get('/data-provider', [LandingController::class, 'providerGroups'])->name('landing.providers');
 
 // Authenticated routes
 Route::middleware('auth')->group(function () {

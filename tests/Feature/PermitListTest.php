@@ -29,4 +29,21 @@ class PermitListTest extends TestCase
         $this->getJson('/perizinan?q=telk&kecamatan=Jebres')->assertJsonPath('total', 0)->assertJsonPath('page', 1);
         $this->getJson('/perizinan?status=aktif')->assertUnprocessable();
     }
+
+    public function test_provider_groups_are_aggregated(): void
+    {
+        $jalan = Titik::create(['kecamatan' => 'Jebres', 'kelurahan' => 'Mojosongo', 'sijali' => 'Jl. Slamet', 'x' => 110.8, 'y' => -7.5]);
+        $tanpaJalan = Titik::create(['kecamatan' => 'Laweyan', 'kelurahan' => 'Pajang']);
+        $jalan->tiang()->create(['n_provider' => 'Link Net']);
+        $jalan->tiang()->create(['n_provider' => 'Telkom']);
+        $tanpaJalan->tiang()->create(['n_provider' => 'LinkNet']);
+
+        $this->getJson('/data-provider')->assertOk()->assertJsonCount(2)
+            ->assertJsonPath('0.key', 'linknet')->assertJsonPath('0.total', 2)
+            ->assertJsonPath('0.sample.sijali', 'Jl. Slamet')->assertJsonPath('0.sample.street_total', 2);
+        $this->getJson('/data-provider?kecamatan=Laweyan')->assertJsonCount(1)->assertJsonPath('0.total', 1);
+        $this->getJson('/data-provider?q=telk')->assertJsonCount(1)->assertJsonPath('0.key', 'telkom');
+        $this->getJson('/data-provider?q=zzz')->assertOk()->assertJsonCount(0);
+        $this->get('/')->assertOk();
+    }
 }
