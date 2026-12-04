@@ -146,34 +146,9 @@ class LandingController extends Controller
                 ];
             });
 
-        $permitCounts = Tiang::query()
-            ->select('status_izin', DB::raw('COUNT(*) as total'))
-            ->groupBy('status_izin')
-            ->pluck('total', 'status_izin');
-
-        $permits = [
-            'counts' => [
-                'all' => $permitCounts->sum(),
-                'berizin' => (int) ($permitCounts['berizin'] ?? 0),
-                'tidak_berizin' => (int) ($permitCounts['tidak_berizin'] ?? 0),
-            ],
-            'list' => Tiang::with('titik:id,kecamatan,kelurahan,tgl_survey')
-                ->latest('id')
-                ->limit(12)
-                ->get()
-                ->map(fn(Tiang $t) => [
-                    'id' => $t->id,
-                    'provider' => $t->n_provider,
-                    'kecamatan' => $t->titik?->kecamatan,
-                    'kelurahan' => $t->titik?->kelurahan,
-                    'status' => $t->status_izin,
-                    'submitted_at' => $t->titik?->tgl_survey?->format('Y-m-d'),
-                ]),
-        ];
-
         return Inertia::render('Landing/Home', [
             'stats' => $stats,
-            'permits' => $permits,
+            'permits' => $this->permitData([]),
             'featuredProviders' => $featuredProviders,
             'coverage' => $coverage,
             'timeline' => $timeline,
@@ -182,6 +157,70 @@ class LandingController extends Controller
             'canRegister' => Route::has('register'),
             'appName' => config('app.name'),
         ]);
+    }
+
+    /** Data perizinan per tiang: filter + halaman, untuk bagian bawah beranda. */
+    public function permits(Request $request)
+    {
+        return response()->json($this->permitData($request->validate([
+            'kecamatan' => 'nullable|string', 'kelurahan' => 'nullable|string', 'q' => 'nullable|string|max:100',
+            'status' => 'nullable|in:berizin,tidak_berizin,kosong',
+            'page' => 'nullable|integer|min:1',
+        ])));
+    }
+
+    /** 3 query: hitung per status, 12 baris tiang, titiknya. Total halaman diambil dari hitungan status. */
+    private function permitData(array $v): array
+    {
+        $perPage = 12;
+        $q = Tiang::query();
+        if (!empty($v['kecamatan']) || !empty($v['kelurahan'])) {
+            $q->whereIn('titik_id', Titik::query()->select('id')
+                ->when($v['kecamatan'] ?? null, fn($t, $kec) => $t->where('kecamatan', $kec))
+                ->when($v['kelurahan'] ?? null, fn($t, $kel) => $t->where('kelurahan', $kel)));
+        }
+        if (!empty($v['q'])) {
+            $like = '%' . addcslashes($v['q'], '%_\\') . '%';
+            $q->where(fn($w) => $w->where('n_provider', 'like', $like)
+                ->orWhereIn('titik_id', Titik::query()->select('id')->where(fn($t) => $t->where('sijali', 'like', $like)
+                    ->orWhere('kecamatan', 'like', $like)->orWhere('kelurahan', 'like', $like))));
+        }
+
+        $byStatus = (clone $q)->select('status_izin', DB::raw('COUNT(*) as total'))
+            ->groupBy('status_izin')->pluck('total', 'status_izin');
+        $counts = [
+            'all' => (int) $byStatus->sum(),
+            'berizin' => (int) ($byStatus['berizin'] ?? 0),
+            'tidak_berizin' => (int) ($byStatus['tidak_berizin'] ?? 0),
+        ];
+        $counts['kosong'] = $counts['all'] - $counts['berizin'] - $counts['tidak_berizin'];
+
+        $status = $v['status'] ?? null;
+        $total = $counts[$status ?? 'all'];
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $page = min((int) ($v['page'] ?? 1), $lastPage);
+        if ($status) {
+            $q->where('status_izin', $status === 'kosong' ? null : $status);
+        }
+
+        return [
+            'counts' => $counts,
+            'total' => $total,
+            'page' => $page,
+            'perPage' => $perPage,
+            'lastPage' => $lastPage,
+            'list' => $q->with('titik:id,kecamatan,kelurahan,sijali,tgl_survey')
+                ->latest('id')->forPage($page, $perPage)->get()
+                ->map(fn(Tiang $t) => [
+                    'id' => $t->id,
+                    'provider' => $t->n_provider,
+                    'kecamatan' => $t->titik?->kecamatan,
+                    'kelurahan' => $t->titik?->kelurahan,
+                    'jalan' => $t->titik?->sijali,
+                    'status' => $t->status_izin,
+                    'surveyed_at' => $t->titik?->tgl_survey?->format('Y-m-d'),
+                ]),
+        ];
     }
 
     /**

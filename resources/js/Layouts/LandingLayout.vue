@@ -38,7 +38,7 @@ const scrollProgress = ref(0);
 const isSidebarOpen = ref(false);
 const activeSection = ref("hero");
 
-const sectionIds = ["hero", "statistik", "data", "permohonan"];
+const sectionIds = ["hero", "statistik", "data", "perizinan"];
 
 const updateActiveSection = () => {
   if (isMapPage.value) {
@@ -251,15 +251,15 @@ const socialLinks = [
           </Link>
           <button
             type="button"
-            @click="scrollToSection('permohonan')"
+            @click="scrollToSection('perizinan')"
             :class="[
               'px-4 py-1.5 text-sm font-semibold rounded-full transition-all duration-300 whitespace-nowrap',
-              isNavActive('permohonan')
+              isNavActive('perizinan')
                 ? 'bg-slate-900 text-white shadow-sm dark:bg-emerald-500 dark:text-slate-950'
                 : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-500/10 dark:text-slate-300 dark:hover:text-emerald-300',
             ]"
           >
-            Permohonan
+            Perizinan
           </button>
         </div>
 
@@ -413,15 +413,15 @@ const socialLinks = [
           <li>
             <button
               type="button"
-              @click="scrollToSection('permohonan')"
+              @click="scrollToSection('perizinan')"
               :class="[
                 'w-full px-4 py-3 text-sm font-semibold text-left rounded-xl transition-colors',
-                isNavActive('permohonan')
+                isNavActive('perizinan')
                   ? 'bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950'
                   : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900',
               ]"
             >
-              Permohonan
+              Perizinan
             </button>
           </li>
         </ul>
@@ -586,13 +586,13 @@ const socialLinks = [
                 <li>
                   <button
                     type="button"
-                    @click="scrollToSection('permohonan')"
+                    @click="scrollToSection('perizinan')"
                     class="group inline-flex items-center gap-2.5 text-slate-300/85 hover:text-white transition-colors"
                   >
                     <ArrowRight
                       class="w-3.5 h-3.5 text-emerald-400 transition-transform duration-200 group-hover:translate-x-1"
                     />
-                    Permohonan Izin
+                    Data Perizinan
                   </button>
                 </li>
               </ul>

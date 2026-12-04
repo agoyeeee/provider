@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [LandingController::class, 'index'])->name('landing');
 Route::get('/peta', [LandingController::class, 'map'])->name('landing.map');
 Route::get('/peta/titik', [LandingController::class, 'mapPoints'])->name('landing.map.points');
+Route::get('/perizinan', [LandingController::class, 'permits'])->name('landing.permits');
 
 // Authenticated routes
 Route::middleware('auth')->group(function () {

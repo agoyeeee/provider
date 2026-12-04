@@ -45,7 +45,7 @@ const props = defineProps({
   },
   permits: {
     type: Object,
-    default: () => ({ counts: {}, list: [] }),
+    default: () => ({ counts: {}, list: [], total: 0, page: 1, perPage: 12, lastPage: 1 }),
   },
   canLogin: {
     type: Boolean,
@@ -535,14 +535,67 @@ const handleSelectArea = async ({ type, name }) => {
 }
 
 // ------------------------------------------------------------
-// Permohonan Interactive Tabs
+// Data Perizinan: filter dan halaman diproses server
 // ------------------------------------------------------------
-const activePermitTab = ref('all')
+const permitTabs = [
+  { value: '', count: 'all', label: 'Semua' },
+  { value: 'berizin', count: 'berizin', label: 'Berizin' },
+  { value: 'tidak_berizin', count: 'tidak_berizin', label: 'Tidak Berizin' },
+  { value: 'kosong', count: 'kosong', label: 'Belum Didata' },
+]
+const permitStatusLabel = { berizin: 'Berizin', tidak_berizin: 'Tidak Berizin' }
 
-const filteredPermitRequests = computed(() => {
-  const list = props.permits?.list ?? []
-  if (activePermitTab.value === 'all') return list
-  return list.filter((request) => request.status === activePermitTab.value)
+const permitData = ref(props.permits)
+const permitFilter = ref({ q: '', kecamatan: '', kelurahan: '', status: '' })
+const permitLoading = ref(false)
+const permitError = ref(false)
+let permitAbort = null
+let permitTimer = null
+
+const permitKelurahanOptions = computed(() => {
+  const kecamatan = normalizeArea(permitFilter.value.kecamatan)
+  if (!kecamatan) return []
+  const inKecamatan = props.mapProviders.filter((p) => normalizeArea(p.kecamatan) === kecamatan)
+  return buildAreaDistribution(inKecamatan, 'kelurahan').sort((a, b) => a.name.localeCompare(b.name, 'id'))
+})
+
+const loadPermits = async (page = 1) => {
+  clearTimeout(permitTimer)
+  permitAbort?.abort()
+  const controller = (permitAbort = new AbortController())
+  permitLoading.value = true
+  permitError.value = false
+  const params = new URLSearchParams({ page })
+  Object.entries(permitFilter.value).forEach(([key, value]) => value && params.set(key, value))
+  try {
+    const res = await fetch(`${route('landing.permits')}?${params}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+    if (!res.ok) throw new Error(res.status)
+    permitData.value = await res.json()
+  } catch (error) {
+    if (error.name === 'AbortError') return
+    permitError.value = true
+  }
+  permitLoading.value = false
+}
+
+watch(
+  () => permitFilter.value.kecamatan,
+  () => (permitFilter.value.kelurahan = ''),
+)
+watch(
+  permitFilter,
+  () => {
+    clearTimeout(permitTimer)
+    permitTimer = setTimeout(() => loadPermits(1), 300)
+  },
+  { deep: true },
+)
+onUnmounted(() => {
+  clearTimeout(permitTimer)
+  permitAbort?.abort()
 })
 </script>
 
@@ -1165,10 +1218,10 @@ const filteredPermitRequests = computed(() => {
     </section>
 
     <!-- ===================================================== -->
-    <!-- PERMOHONAN IZIN PROVIDER                              -->
+    <!-- DATA PERIZINAN PROVIDER                               -->
     <!-- ===================================================== -->
     <section
-      id="permohonan"
+      id="perizinan"
       class="border-t border-slate-200/70 bg-gradient-to-b from-white/70 via-white/70 to-transparent pt-20 pb-10 backdrop-blur-sm dark:border-slate-800/70 dark:from-slate-950/50 dark:via-slate-950/50 dark:to-transparent"
     >
       <div class="mx-auto max-w-7xl px-6 lg:px-8">
@@ -1183,7 +1236,7 @@ const filteredPermitRequests = computed(() => {
               Monitoring Legalitas
             </span>
             <h2 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-              Status Permohonan Izin
+              Data Perizinan
             </h2>
             <p class="max-w-xl text-sm text-slate-600 dark:text-slate-400">
               Pemantauan status perizinan jaringan utilitas provider berdasarkan wilayah kelurahan.
@@ -1192,86 +1245,136 @@ const filteredPermitRequests = computed(() => {
 
           <!-- Filter Tabs -->
           <div
-            class="inline-flex w-fit items-center rounded-full border border-slate-200/80 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900"
+            class="inline-flex w-fit flex-wrap items-center rounded-3xl border border-slate-200/80 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900"
           >
             <button
+              v-for="tab in permitTabs"
+              :key="tab.count"
               type="button"
-              @click="activePermitTab = 'all'"
+              :aria-pressed="permitFilter.status === tab.value"
+              @click="permitFilter.status = tab.value"
               class="rounded-full px-3.5 py-1.5 text-xs font-semibold transition"
               :class="
-                activePermitTab === 'all'
+                permitFilter.status === tab.value
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-emerald-500 dark:text-slate-950'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               "
             >
-              Semua ({{ permits?.counts?.all ?? 0 }})
-            </button>
-            <button
-              type="button"
-              @click="activePermitTab = 'berizin'"
-              class="rounded-full px-3.5 py-1.5 text-xs font-semibold transition"
-              :class="
-                activePermitTab === 'berizin'
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-emerald-500 dark:text-slate-950'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              "
-            >
-              Berizin ({{ permits?.counts?.berizin ?? 0 }})
-            </button>
-            <button
-              type="button"
-              @click="activePermitTab = 'tidak_berizin'"
-              class="rounded-full px-3.5 py-1.5 text-xs font-semibold transition"
-              :class="
-                activePermitTab === 'tidak_berizin'
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-emerald-500 dark:text-slate-950'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              "
-            >
-              Tidak Berizin ({{ permits?.counts?.tidak_berizin ?? 0 }})
+              {{ tab.label }} ({{ formatNumber(permitData.counts?.[tab.count]) }})
             </button>
           </div>
         </div>
 
-        <TransitionGroup
-          name="card-grid"
-          tag="div"
-          class="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
-        >
-          <div
-            v-for="request in filteredPermitRequests"
-            :key="request.id"
-            class="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/80"
-          >
-            <div class="flex items-start justify-between gap-3">
-              <div>
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Provider
-                </p>
-                <p class="mt-0.5 text-base font-bold text-slate-900 dark:text-white">
-                  {{ request.provider }}
-                </p>
-              </div>
-              <span
-                class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
-                :class="
-                  request.status === 'berizin'
-                    ? 'bg-emerald-500/10 text-emerald-700 ring-1 ring-emerald-500/20 dark:text-emerald-300'
-                    : 'bg-amber-500/10 text-amber-700 ring-1 ring-amber-500/20 dark:text-amber-300'
-                "
-              >
-                <CheckCircle2 v-if="request.status === 'berizin'" class="h-3 w-3" />
-                <ShieldAlert v-else class="h-3 w-3" />
-                {{ request.status === 'berizin' ? 'Berizin' : 'Tidak Berizin' }}
-              </span>
-            </div>
+        <!-- Filter & Search Bar -->
+        <div class="mb-8 grid gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/80 sm:p-5 md:grid-cols-12 md:items-end">
+          <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 md:col-span-6">
+            Cari Provider atau Nama Jalan
+            <input
+              v-model.trim="permitFilter.q"
+              type="search"
+              maxlength="100"
+              placeholder="Contoh: Telkom, Biznet, Slamet Riyadi..."
+              class="mt-1.5 px-3.5 font-normal w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+            />
+          </label>
+          <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 md:col-span-3">
+            Kecamatan
+            <select v-model="permitFilter.kecamatan" class="mt-1.5 px-3.5 font-normal w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100">
+              <option value="">Semua kecamatan</option>
+              <option v-for="kecamatan in kecamatanOptions" :key="kecamatan.value" :value="kecamatan.value">
+                {{ kecamatan.label }}
+              </option>
+            </select>
+          </label>
+          <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 md:col-span-3">
+            Kelurahan
+            <select v-model="permitFilter.kelurahan" :disabled="!permitFilter.kecamatan" class="mt-1.5 px-3.5 font-normal w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100">
+              <option value="">Semua kelurahan</option>
+              <option v-for="kelurahan in permitKelurahanOptions" :key="kelurahan.name" :value="kelurahan.name">
+                {{ kelurahan.name }}
+              </option>
+            </select>
+          </label>
+        </div>
 
-            <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-              <span>{{ request.kelurahan }}, {{ request.kecamatan }}</span>
-              <span>{{ formatDate(request.submitted_at) }}</span>
+        <p v-if="permitError" role="alert" class="mb-4 text-sm text-red-600">
+          Gagal memuat data.
+          <button type="button" class="font-semibold underline" @click="loadPermits(permitData.page)">Coba lagi</button>
+        </p>
+
+        <div :aria-busy="permitLoading" class="transition-opacity" :class="{ 'opacity-50': permitLoading }">
+          <div v-if="permitData.list.length" class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div
+              v-for="request in permitData.list"
+              :key="request.id"
+              class="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/80"
+            >
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Provider
+                  </p>
+                  <p class="mt-0.5 text-base font-bold text-slate-900 dark:text-white">
+                    {{ request.provider }}
+                  </p>
+                  <p v-if="request.jalan" class="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                    {{ request.jalan }}
+                  </p>
+                </div>
+                <span
+                  class="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                  :class="
+                    request.status === 'berizin'
+                      ? 'bg-emerald-500/10 text-emerald-700 ring-1 ring-emerald-500/20 dark:text-emerald-300'
+                      : request.status === 'tidak_berizin'
+                        ? 'bg-amber-500/10 text-amber-700 ring-1 ring-amber-500/20 dark:text-amber-300'
+                        : 'bg-slate-500/10 text-slate-600 ring-1 ring-slate-500/20 dark:text-slate-300'
+                  "
+                >
+                  <CheckCircle2 v-if="request.status === 'berizin'" class="h-3 w-3" />
+                  <ShieldAlert v-else-if="request.status === 'tidak_berizin'" class="h-3 w-3" />
+                  <Clock4 v-else class="h-3 w-3" />
+                  {{ permitStatusLabel[request.status] ?? 'Belum Didata' }}
+                </span>
+              </div>
+
+              <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <span>{{ [request.kelurahan, request.kecamatan].filter(Boolean).join(', ') }}</span>
+                <span>{{ formatDate(request.surveyed_at) }}</span>
+              </div>
             </div>
           </div>
-        </TransitionGroup>
+          <p v-else class="rounded-3xl border border-dashed border-slate-300 bg-white/70 p-12 text-center text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200">
+            Data tidak ditemukan
+          </p>
+        </div>
+
+        <!-- Pagination -->
+        <div
+          v-if="permitData.total"
+          class="mt-8 flex flex-col gap-3 text-xs text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div>
+            Menampilkan
+            <strong class="text-slate-900 dark:text-slate-100">{{ formatNumber((permitData.page - 1) * permitData.perPage + 1) }}</strong>
+            –
+            <strong class="text-slate-900 dark:text-slate-100">{{ formatNumber(Math.min(permitData.page * permitData.perPage, permitData.total)) }}</strong>
+            dari
+            <strong class="text-slate-900 dark:text-slate-100">{{ formatNumber(permitData.total) }}</strong>
+            data
+          </div>
+          <div class="flex items-center gap-2">
+            <Button variant="outline" size="sm" class="rounded-full px-4" :disabled="permitLoading || permitData.page <= 1" @click="loadPermits(permitData.page - 1)">
+              Sebelumnya
+            </Button>
+            <span class="px-2 font-medium text-slate-600 dark:text-slate-300">
+              {{ formatNumber(permitData.page) }} / {{ formatNumber(permitData.lastPage) }}
+            </span>
+            <Button variant="outline" size="sm" class="rounded-full px-4" :disabled="permitLoading || permitData.page >= permitData.lastPage" @click="loadPermits(permitData.page + 1)">
+              Selanjutnya
+            </Button>
+          </div>
+        </div>
 
         <!-- Minimal CTA Banner -->
         <div
