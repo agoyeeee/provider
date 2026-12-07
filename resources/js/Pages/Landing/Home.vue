@@ -49,7 +49,7 @@ const props = defineProps({
   },
   appName: {
     type: String,
-    default: 'SIPJALIN',
+    default: 'SAPA-JALING',
   },
 })
 
@@ -432,7 +432,7 @@ watch(permitFilter, () => schedulePermits(() => permitFilter.value), { deep: tru
     <Head title="Beranda" />
 
     <!-- ===================================================== -->
-    <!-- HERO SECTION (Editorial Layered SIPJALIN + Tower)     -->
+    <!-- HERO SECTION (Editorial Layered SAPA-JALING + Tower)  -->
     <!-- ===================================================== -->
     <section
       id="hero"
@@ -477,7 +477,7 @@ watch(permitFilter, () => schedulePermits(() => permitFilter.value), { deep: tru
         >
           <img
             src="/images/CellTowerRichmondHill-removebg-preview.png"
-            alt="Menara Telekomunikasi SIPJALIN"
+            alt="Menara Telekomunikasi SAPA-JALING"
             class="h-[74vh] max-h-[600px] min-h-[400px] w-auto object-contain object-bottom drop-shadow-[0_22px_36px_rgba(15,23,42,0.16)]"
           />
 
@@ -583,21 +583,21 @@ watch(permitFilter, () => schedulePermits(() => permitFilter.value), { deep: tru
 
               <!-- Blurred gradient ghost of the title (soft halo behind the letters) -->
               <span
-                class="pointer-events-none absolute inset-0 -z-10 flex items-start justify-center font-sans font-black uppercase tracking-[-0.02em] leading-[0.88] text-[clamp(3.75rem,15.5vw,13.5rem)] bg-gradient-to-r from-emerald-400 via-teal-300 to-sky-400 bg-clip-text text-transparent opacity-70 blur-2xl scale-[1.04]"
+                class="pointer-events-none absolute inset-0 -z-10 flex items-start justify-center whitespace-nowrap font-sans font-black uppercase tracking-[-0.02em] leading-[0.88] text-[clamp(2.5rem,11.2vw,10rem)] bg-gradient-to-r from-emerald-400 via-teal-300 to-sky-400 bg-clip-text text-transparent opacity-70 blur-2xl scale-[1.04]"
                 aria-hidden="true"
               >
-                SIPJALIN
+                SAPA-JALING
               </span>
 
               <h1
-                class="relative font-sans font-black uppercase tracking-[-0.02em] leading-[0.88] text-slate-900 text-[clamp(3.75rem,15.5vw,13.5rem)]"
+                class="relative whitespace-nowrap font-sans font-black uppercase tracking-[-0.02em] leading-[0.88] text-slate-900 text-[clamp(2.5rem,11.2vw,10rem)]"
               >
-                SIPJALIN
+                SAPA-JALING
               </h1>
               <p
                 class="relative mt-3 sm:mt-4 font-script font-normal tracking-normal leading-snug text-slate-700 text-2xl sm:text-3xl md:text-[2.6rem] px-2"
               >
-                Sistem Informasi Provider Jalan Lingkungan
+                Sistem Aplikasi Provider Area Jalan Lingkungan
               </p>
             </div>
           </div>
@@ -610,7 +610,7 @@ watch(permitFilter, () => schedulePermits(() => permitFilter.value), { deep: tru
           >
             <img
               src="/images/CellTowerRichmondHill-removebg-preview.png"
-              alt="Menara Telekomunikasi SIPJALIN"
+              alt="Menara Telekomunikasi SAPA-JALING"
               class="h-[290px] sm:h-[340px] w-auto object-contain object-bottom drop-shadow-[0_18px_28px_rgba(15,23,42,0.16)]"
             />
           </div>

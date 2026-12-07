@@ -82,14 +82,14 @@ const submit = () => {
             />
           </span>
           <div class="leading-tight text-white">
-            <p class="text-sm font-extrabold tracking-[0.14em]">SIPJALIN</p>
+            <p class="text-sm font-extrabold tracking-[0.14em]">SAPA-JALING</p>
             <p class="text-[10px] font-semibold uppercase tracking-widest text-white/70">
               Kota Surakarta
             </p>
           </div>
         </div>
 
-        <!-- Middle: giant SIPJALIN wordmark -->
+        <!-- Middle: giant SAPA-JALING wordmark -->
         <div class="relative z-10 flex flex-1 items-center justify-center">
           <div class="relative w-full text-center">
             <!-- Soft glow behind the wordmark -->
@@ -98,9 +98,9 @@ const submit = () => {
               aria-hidden="true"
             ></div>
             <h2
-              class="relative select-none font-sans text-[clamp(4rem,9.5vw,8.5rem)] font-black uppercase leading-none tracking-[-0.02em] text-white drop-shadow-[0_10px_30px_rgba(2,6,23,0.25)]"
+              class="relative select-none whitespace-nowrap font-sans text-[clamp(2.75rem,5.2vw,4.75rem)] font-black uppercase leading-none tracking-[-0.02em] text-white drop-shadow-[0_10px_30px_rgba(2,6,23,0.25)]"
             >
-              SIPJALIN
+              SAPA-JALING
             </h2>
           </div>
         </div>
@@ -109,7 +109,7 @@ const submit = () => {
         <div class="relative z-10 space-y-5 text-white">
           <div class="space-y-2">
             <h3 class="text-2xl font-bold leading-snug">
-              Sistem Informasi Provider<br />Jalan Lingkungan
+              Sistem Aplikasi Provider<br />Area Jalan Lingkungan
             </h3>
             <p class="max-w-md text-sm leading-relaxed text-white/80">
               Kelola data jaringan dan infrastruktur provider di Kota Surakarta dalam satu
@@ -170,7 +170,7 @@ const submit = () => {
             <span class="flex items-center rounded-xl bg-slate-900 px-2.5 py-1.5 shadow">
               <img src="/images/DISPERUMKIMTAN.png" alt="Logo" class="h-8 w-auto" />
             </span>
-            <p class="text-sm font-extrabold tracking-[0.14em] text-slate-900">SIPJALIN</p>
+            <p class="text-sm font-extrabold tracking-[0.14em] text-slate-900">SAPA-JALING</p>
           </div>
 
           <!-- Heading -->
@@ -179,7 +179,7 @@ const submit = () => {
               Selamat Datang
             </h1>
             <p class="text-sm text-slate-500 sm:text-base">
-              Masuk ke dashboard admin SIPJALIN untuk mengelola data provider.
+              Masuk ke dashboard admin SAPA-JALING untuk mengelola data provider.
             </p>
           </div>
 

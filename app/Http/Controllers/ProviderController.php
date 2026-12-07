@@ -23,31 +23,24 @@ class ProviderController extends Controller
     }
 
     /**
-     * Display a listing of the resource.
+     * Build filtered provider query shared by index and export.
      */
-    public function index(Request $request)
+    private function buildFilteredQuery(Request $request, array $relations = ['user', 'tiang'])
     {
-        $query = Titik::with(['user', 'tiang']);
+        $query = Titik::with($relations);
 
-        // Filter by kecamatan/kelurahan
         if ($request->filled('kecamatan')) {
             $query->where('kecamatan', $request->kecamatan);
         }
         if ($request->filled('kelurahan')) {
             $query->where('kelurahan', $request->kelurahan);
         }
-
-        // Filter by nama jalan (sijali)
         if ($request->filled('sijali')) {
             $query->where('sijali', $request->sijali);
         }
-
-        // Filter by provider name
         if ($request->filled('n_provider')) {
             $query->whereHas('tiang', fn($q) => $q->where('n_provider', $request->n_provider));
         }
-
-        // Search functionality
         if ($request->filled('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
@@ -59,6 +52,16 @@ class ProviderController extends Controller
                     ->orWhereHas('tiang', fn($t) => $t->where('n_provider', 'like', '%' . $search . '%'));
             });
         }
+
+        return $query;
+    }
+
+    /**
+     * Display a listing of the resource.
+     */
+    public function index(Request $request)
+    {
+        $query = $this->buildFilteredQuery($request);
 
         // Statistik & id hasil filter dihitung di DB; hanya satu halaman yang dimuat ke memori
         $stats = [
@@ -103,9 +106,16 @@ class ProviderController extends Controller
 
         // Get unique values for filter dropdowns
         $filterOptions = [
-            'kecamatan' => Titik::distinct()->pluck('kecamatan')->filter()->values(),
-            'kelurahan' => Titik::distinct()->pluck('kelurahan')->filter()->values(),
-            'sijali' => Titik::distinct()->whereNotNull('sijali')->pluck('sijali')->filter()->values(),
+            'kecamatan' => Titik::distinct()->whereNotNull('kecamatan')->orderBy('kecamatan')->pluck('kecamatan')->filter()->values(),
+            'kelurahan' => Titik::distinct()->whereNotNull('kelurahan')->orderBy('kelurahan')->pluck('kelurahan')->filter()->values(),
+            'wilayah' => Titik::query()
+                ->whereNotNull('kecamatan')
+                ->whereNotNull('kelurahan')
+                ->distinct()
+                ->orderBy('kecamatan')
+                ->orderBy('kelurahan')
+                ->get(['kecamatan', 'kelurahan']),
+            'sijali' => Titik::distinct()->whereNotNull('sijali')->orderBy('sijali')->pluck('sijali')->filter()->values(),
             'n_provider' => Tiang::distinct()->orderBy('n_provider')->pluck('n_provider')->values(),
         ];
 
@@ -250,18 +260,30 @@ class ProviderController extends Controller
     }
 
     /**
-     * Export data to Excel/CSV
+     * Export data to Excel/CSV (supports kecamatan, kelurahan, n_provider, sijali, search filters)
      */
-    public function export()
+    public function export(Request $request)
     {
         // PhpSpreadsheet menyimpan semua sel di memory: 5.343 titik = ~120MB
         ini_set('memory_limit', '512M');
 
-        $book = $this->import->export(Titik::with('tiang')->orderBy('id')->get());
+        $providers = $this->buildFilteredQuery($request, ['tiang'])
+            ->orderBy('id')
+            ->get();
+
+        $book = $this->import->export($providers);
+
+        $parts = array_filter([
+            $request->filled('kecamatan') ? Str::slug($request->kecamatan) : null,
+            $request->filled('kelurahan') ? Str::slug($request->kelurahan) : null,
+            $request->filled('n_provider') ? Str::slug($request->n_provider) : null,
+        ]);
+        $suffix = $parts ? '_' . implode('_', $parts) : '';
+        $filename = 'data_provider' . $suffix . '_' . now()->format('Ymd_His') . '.xlsx';
 
         return response()->streamDownload(function () use ($book) {
             (new Xlsx($book))->save('php://output');
-        }, 'data_provider_' . now()->format('Ymd_His') . '.xlsx');
+        }, $filename);
     }
 
     /**

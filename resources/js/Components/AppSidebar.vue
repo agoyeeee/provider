@@ -120,7 +120,7 @@ const getRoleDisplayName = computed(() => {
 
 <template>
   <Sidebar collapsible="icon" class="border-r border-slate-200/80 bg-white">
-    <!-- Header with SIPJALIN Brand -->
+    <!-- Header with SAPA-JALING Brand -->
     <SidebarHeader class="border-b border-slate-100 bg-white px-3 py-3">
       <Link :href="route('admin.dashboard')" class="block" preserve-scroll>
         <div
@@ -136,7 +136,7 @@ const getRoleDisplayName = computed(() => {
           <!-- Text only shows when sidebar is not collapsed -->
           <div class="flex flex-col leading-tight group-data-[collapsible=icon]:hidden">
             <span class="text-sm font-extrabold tracking-wide text-slate-900">
-              SIPJALIN
+              SAPA-JALING
             </span>
             <span class="text-[11px] font-medium text-slate-400">
               Panel Admin Surakarta

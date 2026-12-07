@@ -81,6 +81,7 @@ const props = defineProps({
         default: () => ({
             kecamatan: [],
             kelurahan: [],
+            wilayah: [],
             sijali: [],
             n_provider: [],
         }),
@@ -405,9 +406,62 @@ watch(searchQuery, (newValue) => {
     }, 500)
 })
 
-// Export data
-const exportData = () => {
-    window.location.href = route('admin.provider.export')
+// Helper relasi kecamatan -> kelurahan (dipakai filter tabel & dialog export)
+const kelurahanByKecamatan = (kec) => {
+    const wilayah = props.filterOptions.wilayah || []
+    if (!kec || kec === 'all' || !wilayah.length) {
+        return props.filterOptions.kelurahan || []
+    }
+    return wilayah.filter((w) => w.kecamatan === kec).map((w) => w.kelurahan)
+}
+
+const tableKelurahanOptions = computed(() => kelurahanByKecamatan(filterKecamatan.value))
+
+const handleTableKecamatanChange = (val) => {
+    filterKecamatan.value = val
+    if (filterKelurahan.value !== 'all' && !kelurahanByKecamatan(val).includes(filterKelurahan.value)) {
+        filterKelurahan.value = 'all'
+    }
+    applyFilters({ page: 1 })
+}
+
+// Export dialog & filters
+const showExportDialog = ref(false)
+const exportFilters = ref({
+    kecamatan: 'all',
+    kelurahan: 'all',
+    n_provider: 'all',
+})
+
+const exportKelurahanOptions = computed(() => kelurahanByKecamatan(exportFilters.value.kecamatan))
+
+const openExportDialog = () => {
+    exportFilters.value = {
+        kecamatan: filterKecamatan.value || 'all',
+        kelurahan: filterKelurahan.value || 'all',
+        n_provider: filterNProvider.value || 'all',
+    }
+    showExportDialog.value = true
+}
+
+const handleExportKecamatanChange = (val) => {
+    exportFilters.value.kecamatan = val
+    if (exportFilters.value.kelurahan !== 'all' && !kelurahanByKecamatan(val).includes(exportFilters.value.kelurahan)) {
+        exportFilters.value.kelurahan = 'all'
+    }
+}
+
+const resetExportFilters = () => {
+    exportFilters.value = { kecamatan: 'all', kelurahan: 'all', n_provider: 'all' }
+}
+
+const downloadExport = () => {
+    const params = {}
+    if (exportFilters.value.kecamatan !== 'all') params.kecamatan = exportFilters.value.kecamatan
+    if (exportFilters.value.kelurahan !== 'all') params.kelurahan = exportFilters.value.kelurahan
+    if (exportFilters.value.n_provider !== 'all') params.n_provider = exportFilters.value.n_provider
+    showExportDialog.value = false
+    window.location.href = route('admin.provider.export', params)
 }
 
 // Pagination (server-side)
@@ -443,7 +497,7 @@ const formatDate = (dateStr) => {
                     <Button variant="outline" size="sm" @click="openImportDialog">
                         Import
                     </Button>
-                    <Button variant="outline" size="sm" @click="exportData">
+                    <Button variant="outline" size="sm" @click="openExportDialog">
                         <Download class="w-4 h-4 mr-2" />
                         Export
                     </Button>
@@ -504,7 +558,7 @@ const formatDate = (dateStr) => {
                             </div>
 
                             <!-- Kecamatan Filter -->
-                            <Select v-model="filterKecamatan" @update:modelValue="() => applyFilters({ page: 1 })">
+                            <Select :model-value="filterKecamatan" @update:modelValue="handleTableKecamatanChange">
                                 <SelectTrigger>
                                     <SelectValue placeholder="Pilih Kecamatan" />
                                 </SelectTrigger>
@@ -523,7 +577,7 @@ const formatDate = (dateStr) => {
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="all">Semua Kelurahan</SelectItem>
-                                    <SelectItem v-for="kel in filterOptions.kelurahan" :key="kel" :value="kel">
+                                    <SelectItem v-for="kel in tableKelurahanOptions" :key="kel" :value="kel">
                                         {{ kel }}
                                     </SelectItem>
                                 </SelectContent>
@@ -1045,6 +1099,83 @@ const formatDate = (dateStr) => {
                     <Button variant="destructive" :disabled="bulkDeleting" @click="submitBulkDelete">
                         {{ bulkDeleting ? 'Menghapus...' : `Hapus ${selectedIds.size} data` }}
                     </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+
+        <!-- Export Filter Dialog -->
+        <Dialog v-model:open="showExportDialog">
+            <DialogContent class="max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Export Data Provider (.xlsx)</DialogTitle>
+                    <DialogDescription>
+                        Pilih filter Kecamatan, Kelurahan, atau Provider sebelum mengunduh file Excel.
+                    </DialogDescription>
+                </DialogHeader>
+
+                <div class="space-y-4 py-2">
+                    <div class="space-y-2">
+                        <Label>Kecamatan</Label>
+                        <Select :model-value="exportFilters.kecamatan" @update:modelValue="handleExportKecamatanChange">
+                            <SelectTrigger>
+                                <SelectValue placeholder="Semua Kecamatan" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua Kecamatan</SelectItem>
+                                <SelectItem v-for="kec in filterOptions.kecamatan" :key="kec" :value="kec">
+                                    {{ kec }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div class="space-y-2">
+                        <Label>Kelurahan</Label>
+                        <Select v-model="exportFilters.kelurahan">
+                            <SelectTrigger>
+                                <SelectValue placeholder="Semua Kelurahan" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua Kelurahan</SelectItem>
+                                <SelectItem v-for="kel in exportKelurahanOptions" :key="kel" :value="kel">
+                                    {{ kel }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div class="space-y-2">
+                        <Label>Provider</Label>
+                        <Select v-model="exportFilters.n_provider">
+                            <SelectTrigger>
+                                <SelectValue placeholder="Semua Provider" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua Provider</SelectItem>
+                                <SelectItem v-for="prov in filterOptions.n_provider" :key="prov" :value="prov">
+                                    {{ prov }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <p class="text-xs text-muted-foreground">
+                        Jika sebuah titik koordinat memiliki lebih dari satu tiang, seluruh tiang di titik tersebut tetap disertakan agar aman saat import ulang.
+                    </p>
+                </div>
+
+                <DialogFooter class="gap-2 sm:justify-between">
+                    <Button type="button" variant="ghost" @click="resetExportFilters">
+                        <X class="w-4 h-4 mr-1" />
+                        Reset Filter
+                    </Button>
+                    <div class="flex gap-2">
+                        <Button type="button" variant="outline" @click="showExportDialog = false">Batal</Button>
+                        <Button type="button" @click="downloadExport">
+                            <Download class="w-4 h-4 mr-2" />
+                            Download Excel
+                        </Button>
+                    </div>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

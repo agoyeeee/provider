@@ -184,7 +184,7 @@ const statsCards = computed(() => [
                 class="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-300 ring-1 ring-white/15 backdrop-blur"
               >
                 <Sparkles class="h-3 w-3" />
-                Panel Kendali SIPJALIN
+                Panel Kendali SAPA-JALING
               </div>
               <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
                 Selamat Datang, {{ user?.name || 'Administrator' }}!

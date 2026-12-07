@@ -183,7 +183,7 @@ const socialLinks = [
             <p
               class="text-sm font-extrabold tracking-wide text-slate-900 dark:text-white uppercase"
             >
-              SIPJALIN
+              SAPA-JALING
             </p>
             <p
               class="text-[10px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase"
@@ -339,7 +339,7 @@ const socialLinks = [
             />
           </span>
           <span class="font-extrabold text-sm tracking-wide text-slate-900 dark:text-white">
-            SIPJALIN
+            SAPA-JALING
           </span>
         </div>
         <button
@@ -457,7 +457,7 @@ const socialLinks = [
       <slot />
     </main>
 
-    <!-- Wave Divider + Footer (Adapted from PKKMB-SV-2026 with SIPJALIN colors) -->
+    <!-- Wave Divider + Footer (Adapted from PKKMB-SV-2026 with SAPA-JALING colors) -->
     <div v-if="showFooter" class="flex flex-col w-full">
       <!-- Wave SVG Divider -->
       <div
@@ -498,7 +498,7 @@ const socialLinks = [
                 />
                 <div class="leading-tight">
                   <p class="font-black tracking-[0.14em] text-white text-base uppercase">
-                    SIPJALIN
+                    SAPA-JALING
                   </p>
                   <p class="text-[10px] tracking-widest text-emerald-400/80 font-semibold uppercase">
                     DISPERUMKIMTAN Surakarta
@@ -507,7 +507,7 @@ const socialLinks = [
               </div>
 
               <p class="text-sm text-slate-400 leading-relaxed max-w-[280px]">
-                Portal resmi Sistem Informasi Provider Jalan Lingkungan Kota Surakarta. Pantau sebaran jaringan dan data perizinan utilitas secara terpadu.
+                Portal resmi Sistem Aplikasi Provider Area Jalan Lingkungan Kota Surakarta. Pantau sebaran jaringan dan data perizinan utilitas secara terpadu.
               </p>
 
               <!-- Social Media Buttons -->
@@ -666,7 +666,7 @@ const socialLinks = [
                 &copy; {{ new Date().getFullYear() }} DISPERUMKIMTAN Kota Surakarta.
               </p>
               <p class="text-slate-400/60">
-                SIPJALIN · Sistem Informasi Provider Jalan Lingkungan
+                SAPA-JALING · Sistem Aplikasi Provider Area Jalan Lingkungan
               </p>
             </div>
           </div>
