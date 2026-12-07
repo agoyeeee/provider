@@ -72,7 +72,7 @@ class ProviderImportService
      */
     public function analyze(string $path): array
     {
-        $sheet = IOFactory::load($path)->getActiveSheet()->toArray(null, true, true, true);
+        $sheet = $this->readSheet($path);
         if (count($sheet) < 2) {
             throw new \InvalidArgumentException('File kosong atau hanya berisi header.');
         }
@@ -140,6 +140,21 @@ class ProviderImportService
     }
 
     /**
+     * Isi sheet aktif. Membaca xlsx lambat (~40 detik untuk 7.772 baris), jadi hasilnya disimpan di
+     * "<file>.json" agar commit setelah preview tidak membaca ulang dan tidak kena timeout proxy.
+     */
+    private function readSheet(string $path): array
+    {
+        $cache = $path . '.json';
+        if (is_file($cache) && filemtime($cache) >= filemtime($path)) {
+            return json_decode(file_get_contents($cache), true);
+        }
+        $sheet = IOFactory::load($path)->getActiveSheet()->toArray(null, true, true, true);
+        file_put_contents($cache, json_encode($sheet));
+        return $sheet;
+    }
+
+    /**
      * Simpan baris valid. Baris 'timpa' hanya disimpan jika $allowOverwrite.
      *
      * @return array{created: int, updated: int, skipped: int}
@@ -147,39 +162,46 @@ class ProviderImportService
     public function commit(string $path, bool $allowOverwrite, ?int $userId): array
     {
         $created = $updated = $skipped = 0;
+        $rows = $this->analyze($path)['rows'];
+        // muat titik yang akan ditimpa beserta tiangnya sekaligus, bukan 2 query per baris
+        $existing = Titik::with(['tiang' => fn($q) => $q->orderBy('id')])
+            ->whereIn('id', array_filter(array_column($rows, 'titik_id')))->get()->keyBy('id');
 
-        foreach ($this->analyze($path)['rows'] as $row) {
-            $status = $row['status'];
-            if ($status === self::STATUS_BARU || ($status === self::STATUS_TIMPA && $allowOverwrite)) {
-                DB::transaction(function () use ($row, $userId, &$created, &$updated) {
-                    $payload = $row['payload'] + ['id_user' => $userId];
-                    $provider = $row['titik_id'] ? Titik::find($row['titik_id']) : null;
+        // satu transaksi: jauh lebih cepat dari ribuan commit kecil, dan gagal di tengah = tidak ada yang tersimpan
+        DB::transaction(function () use ($rows, $existing, $allowOverwrite, $userId, &$created, &$updated, &$skipped) {
+            foreach ($rows as $row) {
+                $status = $row['status'];
+                if (!($status === self::STATUS_BARU || ($status === self::STATUS_TIMPA && $allowOverwrite))) {
+                    $skipped++;
+                    continue;
+                }
 
-                    if ($provider) {
-                        // kolom kosong di Excel tidak menghapus nilai lama
-                        $provider->update(array_filter($payload, fn($v) => $v !== null));
-                        $updated++;
-                    } else {
-                        $provider = Titik::create($payload);
-                        $created++;
-                    }
+                $payload = $row['payload'] + ['id_user' => $userId];
+                $provider = $row['titik_id'] ? $existing->get($row['titik_id']) : null;
 
+                if ($provider) {
+                    // kolom kosong di Excel tidak menghapus nilai lama
+                    $provider->update(array_filter($payload, fn($v) => $v !== null));
+                    $updated++;
                     // tiang ke-k suatu provider di file menimpa tiang ke-k provider itu di database
-                    $old = $provider->tiang()->orderBy('id')->get()->groupBy(fn($t) => mb_strtolower($t->n_provider));
-                    foreach ($row['tiang'] as $t) {
-                        $attrs = ['odp' => $t['odp']];
-                        // status_izin hanya berubah jika file mengisinya
-                        if ($t['status_izin'] !== null) {
-                            $attrs['status_izin'] = $t['status_izin'];
-                        }
-                        $match = $old->get(mb_strtolower($t['n_provider']))?->shift();
-                        $match ? $match->update($attrs) : $provider->tiang()->create(['n_provider' => $t['n_provider']] + $attrs);
+                    $old = $provider->tiang->groupBy(fn($t) => mb_strtolower($t->n_provider));
+                } else {
+                    $provider = Titik::create($payload);
+                    $created++;
+                    $old = collect();
+                }
+
+                foreach ($row['tiang'] as $t) {
+                    $attrs = ['odp' => $t['odp']];
+                    // status_izin hanya berubah jika file mengisinya
+                    if ($t['status_izin'] !== null) {
+                        $attrs['status_izin'] = $t['status_izin'];
                     }
-                });
-            } else {
-                $skipped++;
+                    $match = $old->get(mb_strtolower($t['n_provider']))?->shift();
+                    $match ? $match->update($attrs) : $provider->tiang()->create(['n_provider' => $t['n_provider']] + $attrs);
+                }
             }
-        }
+        });
 
         return compact('created', 'updated', 'skipped');
     }

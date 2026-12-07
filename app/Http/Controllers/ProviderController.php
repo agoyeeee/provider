@@ -290,7 +290,7 @@ class ProviderController extends Controller
         try {
             $analysis = $this->import->analyze(Storage::disk('local')->path($path));
         } catch (\Throwable $e) {
-            Storage::disk('local')->delete($path);
+            Storage::disk('local')->delete([$path, $path . '.json']);
             return response()->json(['message' => $e instanceof \InvalidArgumentException ? $e->getMessage() : 'File tidak bisa dibaca: ' . $e->getMessage()], 422);
         }
 
@@ -327,7 +327,7 @@ class ProviderController extends Controller
         }
 
         $result = $this->import->commit($path, (bool) ($data['allow_overwrite'] ?? false), $request->user()?->id);
-        Storage::disk('local')->delete('provider_imports/' . $data['token'] . '.xlsx');
+        Storage::disk('local')->delete(['provider_imports/' . $data['token'] . '.xlsx', 'provider_imports/' . $data['token'] . '.xlsx.json']);
 
         return response()->json($result);
     }
