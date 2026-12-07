@@ -164,13 +164,16 @@ class ProviderImportService
                         $created++;
                     }
 
+                    // tiang ke-k suatu provider di file menimpa tiang ke-k provider itu di database
+                    $old = $provider->tiang()->orderBy('id')->get()->groupBy(fn($t) => mb_strtolower($t->n_provider));
                     foreach ($row['tiang'] as $t) {
                         $attrs = ['odp' => $t['odp']];
                         // status_izin hanya berubah jika file mengisinya
                         if ($t['status_izin'] !== null) {
                             $attrs['status_izin'] = $t['status_izin'];
                         }
-                        $provider->tiang()->updateOrCreate(['n_provider' => $t['n_provider']], $attrs);
+                        $match = $old->get(mb_strtolower($t['n_provider']))?->shift();
+                        $match ? $match->update($attrs) : $provider->tiang()->create(['n_provider' => $t['n_provider']] + $attrs);
                     }
                 });
             } else {
@@ -208,7 +211,7 @@ class ProviderImportService
             ['Aturan'],
             ['Isi data di sheet "Data". Baris 2 di sheet ini hanyalah contoh dan tidak ikut diimport.'],
             ['Wajib: KECAMATAN, KELURAHAN, N_PROVIDER, ODP, X, Y.'],
-            ['N_PROVIDER: pisahkan provider dengan koma. Satu provider = satu tiang.'],
+            ['N_PROVIDER: pisahkan provider dengan koma. Satu provider = satu tiang. Provider sama ditulis 2x = 2 tiang.'],
             ['ODP: "<provider> Ada" atau "<provider> Tidak Ada" untuk SETIAP provider di N_PROVIDER.'],
             ['STATUS_IZIN (opsional): "<provider> Berizin" atau "<provider> Tidak Berizin". Kosong = status lama tidak diubah.'],
             ['X = longitude (95-141), Y = latitude (-11 sampai 6). Titik dianggap sama jika X dan Y sama (6 desimal).'],
@@ -310,14 +313,13 @@ class ProviderImportService
             }
         }
 
-        // Tiang: satu provider = satu tiang
+        // Tiang: satu provider = satu tiang; provider yang sama boleh muncul 2x ("Telkom, Telkom" = 2 tiang)
         $names = collect(explode(',', (string) ($data['n_provider'] ?? '')))
-            ->map(fn($n) => trim($n))->filter()
-            ->unique(fn($n) => mb_strtolower($n))->values();
+            ->map(fn($n) => trim($n))->filter()->values();
 
         [$odpMap, $odpBad] = $this->parseFlags($data['odp'] ?? null, 'tidak\s+ada|ada');
         [$izinMap, $izinBad] = $this->parseFlags($data['status_izin'] ?? null, 'tidak\s+berizin|berizin');
-        $lower = $names->map(fn($n) => mb_strtolower($n));
+        $count = $names->countBy(fn($n) => mb_strtolower($n))->all();
 
         foreach ($odpBad as $bad) {
             $errors[] = "Format ODP '{$bad}' tidak dikenali (pakai '<provider> Ada' / '<provider> Tidak Ada')";
@@ -325,30 +327,38 @@ class ProviderImportService
         foreach ($izinBad as $bad) {
             $errors[] = "Format STATUS_IZIN '{$bad}' tidak dikenali (pakai '<provider> Berizin' / '<provider> Tidak Berizin')";
         }
-        foreach (array_diff(array_keys($odpMap), $lower->all()) as $n) {
+        foreach (array_diff(array_keys($odpMap), array_keys($count)) as $n) {
             $errors[] = "ODP menyebut '{$n}' yang tidak ada di N_PROVIDER";
         }
-        foreach (array_diff(array_keys($izinMap), $lower->all()) as $n) {
+        foreach (array_diff(array_keys($izinMap), array_keys($count)) as $n) {
             $errors[] = "STATUS_IZIN menyebut '{$n}' yang tidak ada di N_PROVIDER";
         }
         if (($data['odp'] ?? '') !== '') {
-            foreach ($names as $n) {
-                if (!isset($odpMap[mb_strtolower($n)])) {
-                    $errors[] = "ODP untuk '{$n}' tidak ditemukan";
+            foreach ($count as $n => $c) {
+                if (count($odpMap[$n] ?? []) !== $c) {
+                    $errors[] = "ODP untuk '{$n}' harus ada {$c}x, ditemukan " . count($odpMap[$n] ?? []) . 'x';
                 }
+            }
+        }
+        foreach ($izinMap as $n => $flags) {
+            if (isset($count[$n]) && count($flags) !== $count[$n]) {
+                $errors[] = "STATUS_IZIN untuk '{$n}' harus ada {$count[$n]}x, ditemukan " . count($flags) . 'x';
             }
         }
         if (($data['jml_tiang'] ?? '') !== '' && (int) $data['jml_tiang'] !== $names->count()) {
             $errors[] = "JML_TIANG {$data['jml_tiang']} tidak sama dengan jumlah provider ({$names->count()})";
         }
 
-        $tiang = $names->map(fn($n) => [
-            'n_provider' => $n,
-            'odp' => ($odpMap[mb_strtolower($n)] ?? 'tidak ada') === 'ada',
-            'status_izin' => isset($izinMap[mb_strtolower($n)])
-                ? ($izinMap[mb_strtolower($n)] === 'berizin' ? 'berizin' : 'tidak_berizin')
-                : null,
-        ])->all();
+        // provider ke-k di N_PROVIDER memakai flag ke-k dengan nama yang sama di ODP / STATUS_IZIN
+        $tiang = $names->map(function ($n) use (&$odpMap, &$izinMap) {
+            $k = mb_strtolower($n);
+            $izin = isset($izinMap[$k]) ? array_shift($izinMap[$k]) : null;
+            return [
+                'n_provider' => $n,
+                'odp' => (isset($odpMap[$k]) ? array_shift($odpMap[$k]) : 'tidak ada') === 'ada',
+                'status_izin' => $izin === null ? null : ($izin === 'berizin' ? 'berizin' : 'tidak_berizin'),
+            ];
+        })->all();
 
         $blank = fn($v) => ($v === '' || $v === null) ? null : $v;
         $payload = [
@@ -390,10 +400,14 @@ class ProviderImportService
             if ($row['status'] !== self::STATUS_TIMPA) {
                 continue;
             }
-            $inFile = collect($row['tiang'])->pluck('n_provider')->map(fn($n) => mb_strtolower($n));
+            // hitung per nama: 2 Telkom di database, 1 di file -> 1 Telkom lebih
+            $inFile = collect($row['tiang'])->countBy(fn($t) => mb_strtolower($t['n_provider']))->all();
             $extra = ($db[$row['titik_id']] ?? collect())
                 ->pluck('n_provider')
-                ->reject(fn($n) => $inFile->contains(mb_strtolower($n)))
+                ->reject(function ($n) use (&$inFile) {
+                    $k = mb_strtolower($n);
+                    return ($inFile[$k] ?? 0) > 0 && $inFile[$k]-- > 0;
+                })
                 ->values()->all();
 
             $row['messages'][] = "Menimpa titik #{$row['titik_id']}";
@@ -403,7 +417,7 @@ class ProviderImportService
         }
     }
 
-    /** "Link Net Ada, Telkom Tidak Ada" -> [['link net' => 'ada', 'telkom' => 'tidak ada'], [segmen tak dikenali]] */
+    /** "Link Net Ada, Telkom Tidak Ada, Telkom Ada" -> [['link net' => ['ada'], 'telkom' => ['tidak ada', 'ada']], [segmen tak dikenali]] */
     private function parseFlags(?string $value, string $alternatives): array
     {
         $map = $bad = [];
@@ -413,7 +427,7 @@ class ProviderImportService
                 continue;
             }
             if (preg_match('/^(.+?)\s+(' . $alternatives . ')$/iu', $part, $m)) {
-                $map[mb_strtolower(trim($m[1]))] = mb_strtolower(preg_replace('/\s+/', ' ', $m[2]));
+                $map[mb_strtolower(trim($m[1]))][] = mb_strtolower(preg_replace('/\s+/', ' ', $m[2]));
             } else {
                 $bad[] = $part;
             }

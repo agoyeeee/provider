@@ -137,7 +137,7 @@ class ProviderController extends Controller
             'kelurahan' => 'required|string|max:255',
             'utilitas' => 'nullable|string|max:255',
             'tiang' => 'required|array|min:1',
-            'tiang.*.n_provider' => 'required|string|max:255|distinct:ignore_case',
+            'tiang.*.n_provider' => 'required|string|max:255',
             'tiang.*.odp' => 'nullable|boolean',
             'tiang.*.status_izin' => 'nullable|in:' . implode(',', Tiang::STATUS_IZIN),
             'sijali' => 'nullable|string|max:255',
@@ -182,7 +182,7 @@ class ProviderController extends Controller
             'kelurahan' => 'required|string|max:255',
             'utilitas' => 'nullable|string|max:255',
             'tiang' => 'required|array|min:1',
-            'tiang.*.n_provider' => 'required|string|max:255|distinct:ignore_case',
+            'tiang.*.n_provider' => 'required|string|max:255',
             'tiang.*.odp' => 'nullable|boolean',
             'tiang.*.status_izin' => 'nullable|in:' . implode(',', Tiang::STATUS_IZIN),
             'sijali' => 'nullable|string|max:255',
@@ -357,18 +357,19 @@ class ProviderController extends Controller
     }
 
     /**
-     * Ganti daftar tiang titik dengan input form. status_izin lama dipertahankan per provider.
+     * Ganti daftar tiang titik dengan input form. Form selalu mengirim semua tiang lengkap dengan status_izin,
+     * jadi cukup hapus lalu buat ulang (provider yang sama boleh lebih dari satu tiang).
      */
     private function syncTiang(Titik $provider, array $rows): void
     {
-        $names = collect($rows)->pluck('n_provider')->map(fn($n) => trim($n));
-        $provider->tiang()->whereNotIn('n_provider', $names)->delete();
+        $provider->tiang()->delete();
 
         foreach ($rows as $row) {
-            $provider->tiang()->updateOrCreate(
-                ['n_provider' => trim($row['n_provider'])],
-                ['odp' => filter_var($row['odp'] ?? false, FILTER_VALIDATE_BOOLEAN), 'status_izin' => $row['status_izin'] ?: null]
-            );
+            $provider->tiang()->create([
+                'n_provider' => trim($row['n_provider']),
+                'odp' => filter_var($row['odp'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                'status_izin' => $row['status_izin'] ?: null,
+            ]);
         }
     }
 }
